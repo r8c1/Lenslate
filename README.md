@@ -6,6 +6,7 @@
 
 <p align="center">框选 Mac 上的英文，直接在原处阅读中文。</p>
 <p align="center">macOS 15+ · Swift · 英语 → 简体中文 · v0.4.1</p>
+<p align="center"><a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.1/Lenslate-0.4.1-arm64.dmg">下载 DMG</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.1/Lenslate-0.4.1-arm64.pkg">下载 PKG</a> · <a href="https://github.com/r8c1/Lenslate/releases/tag/v0.4.1">发行说明与校验值</a></p>
 
 ![双栏网页的固定双语效果，使用内置示例和预置译文](docs/bilingual.png)
 
@@ -13,7 +14,7 @@
 
 ## 立即体验
 
-首次从源码运行请先按[构建说明](#构建与验证)生成 `dist/译镜.app`。已有旧版时请先从菜单栏退出旧进程，再打开新版。应用采用本机签名，未公证，仅供本地试用。
+Apple 芯片的 Mac 可从 [Releases](https://github.com/r8c1/Lenslate/releases) 选择 DMG 拖放安装或 PKG 向导安装。包内应用采用本机签名，未通过 Apple 公证，macOS 可能会拦截。也可按[构建说明](#构建与验证)自行编译。若旧版正在运行，请先从菜单栏退出旧版。
 
 在首页的「密集网页」「软件界面」「图文」中选一个样例，直接拖选英文。练习区无需录屏权限。应用识别内置样图，只翻译选中的段落。使用 Apple 离线时，实译练习需要 macOS 26 及以上和已安装的英中语言包。条件不足时会标明「预置译文」。切换到已配置的其他引擎后，练习也会使用该引擎。
 
@@ -82,6 +83,16 @@ open dist/译镜.app
 ```
 
 更新时退出旧进程再启动新版。保留钥匙串里的原签名身份。若找不到证书或签名验证失败，脚本会停止，不会改用临时签名。系统对代码签名私钥的访问确认和译镜的录屏授权是两项独立操作。
+
+### 生成安装包
+
+构建后运行 `./package.sh`，在 `dist/` 中生成带版本号和芯片架构的 DMG 与 PKG。也可以运行 `./package.sh dmg` 或 `./package.sh pkg` 单独打包。首次生成 DMG 时，脚本会把 dmgbuild 和依赖下载到项目的 `.build/dmg-tools/`。仅打包 PKG 无需这些依赖。
+
+安装时任选一种即可。打开 DMG，把译镜拖入「应用程序」，或双击 PKG 按中文向导安装。安装前先从菜单栏退出旧版。安装后从「应用程序」启动译镜。
+
+打包脚本会挂载 DMG 并模拟拖放复制，解包 PKG，逐一比对应用文件及校验签名，不执行系统安装。包内应用沿用本机签名，安装包本身未用 Developer ID 签名，也未做 Apple 公证。传到其他 Mac 后可能触发[系统安全检查](https://support.apple.com/zh-cn/102445)。
+
+### 运行测试
 
 `./test.sh` 使用内置样图测试拖选、按键、深浅背景、分栏、术语、原位绘制和真实 Vision 文字识别。macOS 26 及以上且已装英中模型时，还会测试系统翻译并在 `.build` 生成合成图。通过模拟接口验证请求内容、上下文分批、乱序与缺段处理、初译更新、错误提示和取消。测试不读取真实密钥、不请求第三方服务、不截取桌面、不安装语言包、不更改系统权限。此测试不涵盖跨应用录屏、系统级快捷键分发和多显示器实机行为。
 
