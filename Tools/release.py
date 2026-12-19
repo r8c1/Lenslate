@@ -71,6 +71,14 @@ def preflight():
     return notes
 
 
+def requirement(app):
+    # codesign may write requirements to stdout and diagnostics to stderr.
+    data = subprocess.check_output(['codesign', '-d', '-r-', app], stderr=subprocess.STDOUT, text=True)
+    req = re.search(r'^(?:# )?designated => (.+)$', data, re.M)
+    require(req and not req[1].startswith('cdhash'), f'无法确认签名身份 {app}')
+    return req[1]
+
+
 def prepare(sdk, reuse):
     notes = preflight()
     require(output(sdk / 'bin/generate_keys', '--account', BUNDLE, '-p') == INFO['SUPublicEDKey'],
@@ -95,13 +103,11 @@ def prepare(sdk, reuse):
         require(plistlib.loads((app/'Contents/Info.plist').read_bytes()) == INFO, '签名应用版本或更新配置不一致。')
         require(output('lipo', '-archs', app/'Contents/MacOS/InPlace') == 'arm64', '发布架构不匹配。')
         require((app/'Contents/Frameworks/Sparkle.framework/Sparkle').is_file(), '缺少 Sparkle。')
+        fresh = requirement(app)
         installed = Path('/Applications/译镜.app')
         if installed.is_dir():
-            description = subprocess.run(['codesign', '-d', '-r-', installed], capture_output=True,
-                                         text=True, check=True).stderr
-            req = re.search(r'^(?:# )?designated => (.+)$', description, re.M)
-            require(req and not req[1].startswith('cdhash'), '无法确认已安装版本的签名身份。')
-            run('codesign', '--verify', '--strict', '-R=' + req[1], app)
+            run('codesign', '--verify', '--strict', '-R=' + requirement(installed), app)
+            run('codesign', '--verify', '--strict', '-R=' + fresh, installed)
         run('./package.sh', env=dict(os.environ, LENSLATE_BUILD_DIR=str(app.parent)))
         for asset in ASSETS:
             shutil.copyfile(Path('dist') / f'译镜-{VERSION}-arm64{asset.suffix}', asset)
