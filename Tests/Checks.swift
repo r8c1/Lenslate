@@ -204,6 +204,9 @@ extension Checks {
         let info = try PropertyListSerialization.propertyList(from:data,format:nil) as! [String:Any]
         assert(info["CFBundleName"] as? String == "译镜" && info["CFBundleDisplayName"] as? String == "译镜")
         assert(info["CFBundleIdentifier"] as? String == "local.zero.InPlaceTranslate")
+        assert(info["CFBundlePackageType"] as? String == "APPL")
+        assert(info["LSUIElement"] as? Bool != true && info["LSBackgroundOnly"] as? Bool != true)
+        assert(info["LSApplicationCategoryType"] as? String == "public.app-category.utilities")
         let name = info["CFBundleIconFile"] as! String
         let icon = NSImage(contentsOf:root.appendingPathComponent("Resources/\(name).icns"))!
         let sizes = Set(icon.representations.map(\.pixelsWide))

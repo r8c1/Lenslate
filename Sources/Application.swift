@@ -94,7 +94,7 @@ struct HomeView: View {
             HStack(spacing:10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width:40,height:40)
                 Text("译镜").font(.system(size:22,weight:.bold))
-                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.4.1"))
+                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.4.2"))
                     .font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing:8) {
@@ -259,7 +259,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var waiting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        installEditingMenu()
+        installMainMenu()
         bar.button?.image = Brand.menuIcon
         bar.button?.toolTip = "译镜 · 框选翻译"
         model.changed = { [weak self] in self?.makeMenu() }
@@ -315,17 +315,25 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Task(priority: .utility) { await OCR.prepare() }
     }
 
-    // This accessory app has no storyboard or default Edit menu. Supply the
-    // responder-chain shortcuts used by the endpoint and secure text fields.
-    private func installEditingMenu() {
+    // The main window is a regular Mac app. The status item remains available
+    // even when the home window has been closed for menu-bar-only use.
+    private func installMainMenu() {
         let main = NSMenu()
-        main.addItem(withTitle:"译镜",action:nil,keyEquivalent:"").submenu = NSMenu(title:"译镜")
+        let app = NSMenu(title:"译镜")
+        app.addItem(withTitle:"隐藏译镜",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        app.addItem(.separator())
+        app.addItem(withTitle:"退出译镜",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        main.addItem(withTitle:"译镜",action:nil,keyEquivalent:"").submenu = app
         let edit = NSMenu(title:"编辑")
         edit.addItem(withTitle:"剪切",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
         edit.addItem(withTitle:"拷贝",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
         edit.addItem(withTitle:"粘贴",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
         edit.addItem(withTitle:"全选",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
         main.addItem(withTitle:"编辑",action:nil,keyEquivalent:"").submenu = edit
+        let windows = NSMenu(title:"窗口")
+        windows.addItem(withTitle:"最小化",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
+        windows.addItem(withTitle:"关闭窗口",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        main.addItem(withTitle:"窗口",action:nil,keyEquivalent:"").submenu = windows
         NSApp.mainMenu = main
     }
 
@@ -393,6 +401,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func showHome() {
         if capture.active { capture.stop() }
         model.refresh()
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate(ignoringOtherApps:true)
         window.deminiaturize(nil)
         window.makeKeyAndOrderFront(nil)
@@ -403,6 +412,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func windowDidBecomeKey(_ notification:Notification) { model.refresh() }
     func windowDidResignKey(_ notification:Notification) { model.practiceView?.original.hide() }
+    func windowWillClose(_ notification:Notification) {
+        if notification.object as? NSWindow === window { NSApp.setActivationPolicy(.accessory) }
+    }
     func begin(hideHome:Bool) {
         if capture.active { capture.stop(); return }
         guard !waiting, !model.editingEngine, !model.editingShortcut else { return }
@@ -417,8 +429,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 model.notice = "请先完成下方设置，或直接拖选练习文章。"
                 showHome(); return
             }
-            if hideHome { window.orderOut(nil) }
-            if hideHome { try? await Task.sleep(for: .milliseconds(110)) }
+            if hideHome {
+                window.orderOut(nil)
+                NSApp.setActivationPolicy(.accessory)
+                try? await Task.sleep(for: .milliseconds(110))
+            }
             capture.mode = model.mode
             guard !model.editingEngine, !model.editingShortcut else { return }
             capture.start(route:model.route,previewAvailable:model.languagesReady)
@@ -431,7 +446,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
 struct Launcher {
     @MainActor static func main() {
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(.regular)
         let delegate = Application()
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }

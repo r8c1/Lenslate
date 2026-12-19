@@ -5,8 +5,8 @@
 <h1 align="center">译镜 · Lenslate</h1>
 
 <p align="center">框选 Mac 上的英文，直接在原处阅读中文。</p>
-<p align="center">macOS 15+ · Swift · 英语 → 简体中文 · v0.4.1</p>
-<p align="center"><a href="https://r8c1.github.io/Lenslate/">官网与交互演示</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.1/Lenslate-0.4.1-arm64.dmg">下载 DMG</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.1/Lenslate-0.4.1-arm64.pkg">下载 PKG</a> · <a href="https://github.com/r8c1/Lenslate/releases/tag/v0.4.1">发行说明与校验值</a></p>
+<p align="center">macOS 15+ · Swift · 英语 → 简体中文 · v0.4.2</p>
+<p align="center"><a href="https://r8c1.github.io/Lenslate/">官网与交互演示</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.2/Lenslate-0.4.2-arm64.dmg">下载 DMG</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.2/Lenslate-0.4.2-arm64.pkg">下载 PKG</a> · <a href="https://github.com/r8c1/Lenslate/releases/tag/v0.4.2">发行说明与校验值</a></p>
 
 ![双栏网页的固定双语效果，使用内置示例和预置译文](docs/bilingual.png)
 
@@ -15,6 +15,8 @@
 ## 立即体验
 
 Apple 芯片的 Mac 可从 [Releases](https://github.com/r8c1/Lenslate/releases) 选择 DMG 拖放安装或 PKG 向导安装。包内应用采用本机签名，未通过 Apple 公证，macOS 可能会拦截。也可按[构建说明](#构建与验证)自行编译。若旧版正在运行，请先从菜单栏退出旧版。
+
+安装后从「应用程序」打开译镜。主窗口打开时，译镜会出现在程序坞和 ⌘ Tab 切换器中。按 ⌘ W 关闭主窗口后，译镜仍在菜单栏运行。点击放大镜图标，选择「打开译镜」可返回主窗口，选择「退出译镜」可退出应用。
 
 在首页的「密集网页」「软件界面」「图文」中选一个样例，直接拖选英文。练习区无需录屏权限。应用识别内置样图，只翻译选中的段落。使用 Apple 离线时，实译练习需要 macOS 26 及以上和已安装的英中语言包。条件不足时会标明「预置译文」。切换到已配置的其他引擎后，练习也会使用该引擎。
 
