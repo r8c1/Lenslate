@@ -70,18 +70,29 @@ def run(tmp, sdk, server):
 
     def check(expected):
         log.write_text('')
-        invoke('open', '-g', '-n', host)
-        deadline = time.monotonic() + 70
-        while time.monotonic() < deadline:
-            report = log.read_text()
-            if expected in report or 'error ' in report or 'current' in report:
-                break
-            time.sleep(.25)
+        # Own the initial child so a startup failure cannot leave a probe running.
+        # The relaunch must still be performed by Sparkle itself.
+        process = subprocess.Popen([host / 'Contents/MacOS/Probe'], cwd=tmp)
+        try:
+            deadline = time.monotonic() + 70
+            while time.monotonic() < deadline:
+                report = log.read_text()
+                if expected in report or 'error ' in report or 'current' in report:
+                    break
+                if process.poll() is not None and 'ready' not in report:
+                    report = log.read_text()
+                    break
+                time.sleep(.25)
+            if process.wait(timeout=8) != 0:
+                raise SystemExit('Probe exited early: ' + report[:500])
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)
         if expected not in report:
             print(report[:900], flush=True)
             raise SystemExit('Sparkle test failed, expected ' + expected)
         print(' → '.join(line[:35] for line in report.splitlines()[:10]), flush=True)
-        time.sleep(.8)
         return report
 
     # Verify the "already current" case with a valid feed for the same build.
@@ -115,7 +126,8 @@ def run(tmp, sdk, server):
 if __name__ == '__main__':
     os.chdir(ROOT)
     sdk = Path(subprocess.check_output(['Tools/sparkle.sh'], text=True).strip())
-    with tempfile.TemporaryDirectory(dir=ROOT / '.build', prefix='update-test.') as work:
+    # The relaunched test app must not need access to the user's Documents folder.
+    with tempfile.TemporaryDirectory(prefix='lenslate-update-test.') as work:
         tmp = Path(work)
         (tmp / 'web').mkdir()
         handler = functools.partial(Server, directory=str(tmp / 'web'))

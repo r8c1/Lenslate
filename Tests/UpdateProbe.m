@@ -6,7 +6,7 @@ static void record(NSString *message) {
     NSString *base = NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent;
     NSString *log = [base stringByAppendingPathComponent:@"result.log"];
     FILE *file = fopen(log.fileSystemRepresentation, "a");
-    if (!file) exit(2);
+    if (!file) { perror("Sparkle test log"); exit(2); }
     fprintf(file,"%s\n",message.UTF8String);
     fclose(file);
 }
@@ -58,11 +58,11 @@ static void record(NSString *message) {
 
 int main(void) {
     @autoreleasepool {
+        record(@"started");
         NSApplication *app = NSApplication.sharedApplication;
-        Probe *probe = [Probe new];
+        __attribute__((objc_precise_lifetime)) Probe *probe = [Probe new];
         app.delegate = probe;
         [app run];
-        (void)probe;
     }
     return 0;
 }
