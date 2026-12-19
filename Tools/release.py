@@ -14,7 +14,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-from appcast import make_feed, sign, sparkle
+from appcast import make_feed, sparkle, verify_signatures
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
@@ -111,8 +111,13 @@ def prepare(sdk, reuse):
         run('./package.sh', env=dict(os.environ, LENSLATE_BUILD_DIR=str(app.parent)))
         for asset in ASSETS:
             shutil.copyfile(Path('dist') / f'译镜-{VERSION}-arm64{asset.suffix}', asset)
+    make_feed(INFO, ASSETS[0], DOWNLOAD, notes, FEED, sdk)
+    verify_feed(FEED, ASSETS[0])
+    write_notes(notes)
+
+
+def write_notes(notes):
     dmg, pkg = ASSETS
-    make_feed(INFO, dmg, DOWNLOAD + dmg.name, notes, FEED, sdk / 'bin/sign_update')
     checksums = '\n'.join(sha(asset) + '  ' + asset.name for asset in ASSETS)
     (OUT / 'notes.md').write_text(f'''## 译镜 {TAG}
 
@@ -171,7 +176,7 @@ def verify_release():
     print(data['html_url'], flush=True)
 
 
-def publish(sdk, resume):
+def publish(resume):
     clean()
     tags = remote()
     if not resume:
@@ -186,7 +191,7 @@ def publish(sdk, resume):
     commit = output('git','rev-parse','HEAD')
     require(not tags or tags[0] == commit, '远程标签与本次提交不一致。')
     require(FEED.read_bytes() == PUBLIC.read_bytes(), '本地签名清单不一致。')
-    verify_feed(sdk, FEED, ASSETS[0])
+    verify_feed(FEED, ASSETS[0])
     if not tags:
         run('git','push','origin',commit + ':refs/tags/' + TAG)
     releases = json.loads(output('gh','release','list','--repo',REPO,'--limit','100','--json','tagName,isDraft'))
@@ -211,18 +216,19 @@ def publish(sdk, resume):
     raise SystemExit('GitHub 已发布，Pages 尚未同步。请检查部署状态，可用 --resume 复核。')
 
 
-def verify_feed(sdk, xml, dmg):
-    tool = sdk / 'bin/sign_update'
-    sign(tool, BUNDLE, xml, verify=True)
+def verify_feed(xml, dmg):
+    verify_signatures(INFO, xml, dmg)
     channel = ET.parse(xml).find('channel')
     item = channel.find('item')
     enclosure = item.find('enclosure')
     require(channel.findtext(sparkle('bundleIdentifier')) == BUNDLE
             and item.findtext(sparkle('version')) == BUILD
             and item.findtext(sparkle('shortVersionString')) == VERSION
+            and item.findtext(sparkle('minimumSystemVersion')) == INFO['LSMinimumSystemVersion']
+            and item.findtext(sparkle('hardwareRequirements')) == 'arm64'
+            and item.findtext('description', '').strip() == Path(f'Releases/{VERSION}.md').read_text().strip()
             and enclosure.get('url') == DOWNLOAD + dmg.name
             and enclosure.get('length') == str(dmg.stat().st_size), '更新清单与构建不一致。')
-    sign(tool, BUNDLE, dmg, verify=True, signature=enclosure.attrib[sparkle('edSignature')])
 
 
 def main():
@@ -233,14 +239,13 @@ def main():
     parser.add_argument('--reuse-app', type=Path, help='复用已知由当前源码生成的签名应用，仍需重新测试和打包')
     args = parser.parse_args()
     require(__debug__, '发布测试不支持关闭断言。')
-    sdk = Path(output('./Tools/sparkle.sh'))
     if args.publish:
         clean()
         require(not remote(), '远程版本标签已存在，拒绝覆盖。')
     if not args.resume:
-        prepare(sdk, args.reuse_app)
+        prepare(Path(output('./Tools/sparkle.sh')), args.reuse_app)
     if args.publish or args.resume:
-        publish(sdk, args.resume)
+        publish(args.resume)
     else:
         print('本地准备完成，未推送。', OUT)
 

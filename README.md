@@ -106,7 +106,7 @@ open dist/译镜.app
 ./release.sh --publish
 ```
 
-脚本运行回归与隔离升级测试，在临时目录编译，生成和校验 DMG、PKG，再签署更新包和清单。确认 GitHub 上的两份附件校验值后，才推送带有新版下载链接和 `docs/appcast.xml` 的主分支，并核对 Pages 上线内容。
+脚本运行回归与隔离升级测试，在临时目录编译，生成和校验 DMG、PKG，再用 Sparkle 的 `generate_appcast` 一次签署 DMG 和更新清单。验签只使用应用中内置的公钥。确认 GitHub 上的两份附件校验值后，才推送带有新版下载链接和 `docs/appcast.xml` 的主分支，并核对 Pages 上线内容。
 
 - 直接运行 `./release.sh` 仅在本机演练，不提交或发布。安装包在 `dist/`，签名清单和发行说明在 `.build/release-v<版本号>/`。
 - 若已提交签名清单后网络中断，保留原发布目录和提交，使用 `./release.sh --resume` 复核并继续。脚本不会覆盖同名远程安装包。若 GitHub 留下未完成的草稿，请先核对并处理草稿。

@@ -14,7 +14,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'Tools'))
-from appcast import make_feed
+from appcast import make_feed, verify_signatures
 
 
 class Server(http.server.SimpleHTTPRequestHandler):
@@ -63,9 +63,8 @@ def run(tmp, sdk, server):
     invoke('hdiutil', 'create', '-quiet', '-format', 'UDZO', '-volname', 'LenslateProbe',
            '-srcfolder', image.parent, archive)
     feed = tmp / 'web/appcast.xml'
-    make_feed(dict(info, CFBundleVersion='7', CFBundleShortVersionString='0.4.3'),
-              archive, prefix + archive.name, '仅用于本机更新测试', feed,
-              sdk / 'bin/sign_update', test_key=key)
+    make_feed(info, archive, prefix, '仅用于本机更新测试', feed, sdk, test_key=key)
+    verify_signatures(info, feed, archive)
     log = host.parent / 'result.log'
 
     def check(expected):
@@ -97,9 +96,11 @@ def run(tmp, sdk, server):
 
     # Verify the "already current" case with a valid feed for the same build.
     current = tmp / 'web/current.xml'
-    make_feed(dict(info, CFBundleVersion='6', CFBundleShortVersionString='0.4.2'),
-              archive, prefix + archive.name, '当前已是最新版', current,
-              sdk / 'bin/sign_update', test_key=key)
+    old = tmp / 'web/Current.dmg'
+    invoke('hdiutil', 'create', '-quiet', '-format', 'UDZO', '-volname', 'CurrentProbe',
+           '-srcfolder', host.parent, old)
+    make_feed(info, old, prefix, '当前已是最新版', current, sdk, test_key=key)
+    verify_signatures(info, current, old)
     original = feed.read_bytes()
     feed.write_bytes(current.read_bytes())
     assert 'downloading' not in check('current')

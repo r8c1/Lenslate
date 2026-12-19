@@ -18,7 +18,7 @@ echo "$digest  $archive" | shasum -a 256 -c - >&2
 if [[ ! -f "$dir/.ready" ]]; then
     work="$(mktemp -d "$PWD/.build/sparkle-tools.XXXXXXXX")"
     tar -xf "$archive" -C "$work"
-    test -x "$work/bin/sign_update"
+    test -x "$work/bin/generate_appcast"
     test -d "$work/Sparkle.framework"
     touch "$work/.ready"
     mv "$work" "$dir"
@@ -28,7 +28,7 @@ fi
     cd "$dir"
     shasum -a 256 --quiet -c - <<'HASHES'
 c37679f98d9121981cf7b2d18592fdc8b44931bffa604acf10c9e11791b6222e  bin/generate_keys
-43c249771bafc3aa581228abae00731a012d324691b8292860896635050be76b  bin/sign_update
+3338899b79b5f6794614e97ef776e7321ab550ffaf2e53fd483057bc8090ecd4  bin/generate_appcast
 HASHES
 )
 printf '%s\n' "$dir"
