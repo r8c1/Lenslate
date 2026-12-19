@@ -1,0 +1,21 @@
+.build/
+dist/
+.DS_Store
+
+# Local design drafts, exported documents and generated test images
+/output/
+/macOS-截图翻译方案.md
+
+# Local credentials and code-signing material
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pfx
+*.key
+*.pem
+*.cer
+*.keychain*
+*.mobileprovision
+*.provisionprofile

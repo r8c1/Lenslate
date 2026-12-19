@@ -1,0 +1,440 @@
+import AppKit
+import SwiftUI
+import Carbon.HIToolbox
+import Translation
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var mode = Mode(rawValue:UserDefaults.standard.string(forKey:"mode") ?? "") ?? .bilingual {
+        didSet { UserDefaults.standard.set(mode.rawValue,forKey:"mode"); changed?() }
+    }
+    @Published var hasPermission = false
+    @Published var languagesReady = false
+    @Published var editingEngine = false
+    @Published var route = TranslationRoute.apple {
+        didSet { practicing = false; notice = ""; changed?() }
+    }
+    @Published var downloading = false
+    @Published var configuration: TranslationSession.Configuration?
+    @Published var notice = ""
+    @Published var practiceStatus = ""
+    weak var practiceView: PracticeView?
+    var pinPractice: (() -> Void)?
+    @Published var practicing = false {
+        didSet { if !practicing { practiceStatus = "" } }
+    }
+    var livePractice: Bool {
+        if route.engine != .apple { return true }
+        if #available(macOS 26,*) { return languagesReady }
+        return false
+    }
+    @Published var example = Example.web {
+        didSet { practicing = false }
+    }
+    @Published var shortcut = Shortcut.load().display
+    @Published var draftShortcut = Shortcut.standard
+    @Published var editingShortcut = false
+    @Published var shortcutError = ""
+    var changeShortcut: ((Shortcut) -> Void)?
+    func showShortcut() {
+        guard !editingEngine else { return }
+        draftShortcut = Shortcut.load()
+        shortcutError = ""
+        editingShortcut = true
+    }
+    var changed: (() -> Void)?
+    var capture: (() -> Void)?
+    var permissionRequested = false
+    var ready: Bool { hasPermission && (route.engine != .apple || languagesReady) }
+    func flip() { mode = mode.next }
+
+    func refresh() {
+        hasPermission = CGPreflightScreenCaptureAccess()
+        Task {
+            let status = await LanguageAvailability().status(from:OfflineTranslation.en, to:OfflineTranslation.zh)
+            languagesReady = status == .installed
+            if status == .unsupported && route.engine == .apple { notice = "当前系统未提供英中翻译。" }
+            if ready && !downloading { notice = "" }
+        }
+    }
+    func permission() {
+        if !permissionRequested {
+            permissionRequested = true
+            _ = CGRequestScreenCaptureAccess()
+        } else if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+        refresh()
+        if !hasPermission { notice = "在系统设置中允许「译镜」录屏，必要时退出并重新打开。" }
+    }
+    func prepare() {
+        guard !downloading else { return }
+        downloading = true; notice = ""
+        configuration = OfflineTranslation.configuration
+    }
+    func download(_ session:TranslationSession) async {
+        do {
+            try await session.prepareTranslation()
+            notice = ""
+        } catch {
+            notice = "语言包尚未就绪。可重试，或在「系统设置 → 通用 → 语言与地区」下载。"
+        }
+        downloading = false
+        configuration = nil
+        refresh()
+    }
+}
+
+let teal = Color(red:0.0,green:0.43,blue:0.38)
+
+struct HomeView: View {
+    @ObservedObject var app: AppModel
+    var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:10) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width:40,height:40)
+                Text("译镜").font(.system(size:22,weight:.bold))
+                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.4.1"))
+                    .font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
+                Spacer()
+                HStack(spacing:8) {
+                    Text("英语")
+                    Image(systemName:"arrow.right").foregroundStyle(.secondary)
+                    Text("简体中文")
+                }.font(.system(size:13,weight:.medium))
+                Divider().frame(height:14).padding(.horizontal,3)
+                Button {
+                    app.editingEngine = true
+                } label: {
+                    HStack(spacing:6) {
+                        Label(app.route.engine.rawValue, systemImage:app.route.engine.icon)
+                        Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold))
+                    }.font(.system(size:12,weight:.medium)).padding(.horizontal,10).padding(.vertical,7)
+                        .foregroundStyle(app.route.engine.cloud ? Color.indigo : teal)
+                        .background((app.route.engine.cloud ? Color.indigo : teal).opacity(0.09), in:Capsule())
+                }.buttonStyle(.plain).help("切换翻译引擎")
+            }.padding(.bottom,23)
+            HStack(alignment:.center) {
+                Text("框选练习").font(.system(size:18,weight:.semibold))
+                Picker("样例", selection:$app.example) {
+                    ForEach(Example.allCases) { Text($0.rawValue).tag($0) }
+                }.labelsHidden().pickerStyle(.segmented).frame(width:238)
+                Spacer()
+                if app.practicing {
+                    Menu("操作") {
+                        Button("固定译文") { app.pinPractice?() }
+                        Divider()
+                        ForEach(CopyKind.allCases,id:\.self) { kind in
+                            Button("复制"+kind.rawValue) { app.practiceView?.copyReading(kind) }
+                        }
+                    }.fixedSize().controlSize(.small)
+                    Button("还原") { app.practicing = false }.buttonStyle(.plain).foregroundStyle(teal)
+                }
+                Picker("模式",selection:$app.mode) {
+                    ForEach(Mode.allCases, id:\.rawValue) { mode in Text(mode.rawValue).tag(mode) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width:165)
+            }.frame(height:30).padding(.bottom,12)
+            PracticeSheet(app:app).frame(height:284)
+                .clipShape(RoundedRectangle(cornerRadius:15))
+                .overlay(RoundedRectangle(cornerRadius:15).stroke(Color.black.opacity(0.085),lineWidth:1))
+                .shadow(color:.black.opacity(0.04),radius:6,y:3)
+            HStack(spacing:10) {
+                key("Tab","切换模式")
+                key("空格","按住看原文")
+                key("Esc","恢复")
+                Spacer()
+                Text(app.practiceStatus.isEmpty ? (app.livePractice ? "拖选英文，实时识别并翻译" : "拖选上方英文体验预置译文") : app.practiceStatus)
+                    .lineLimit(1).font(.system(size:11)).foregroundStyle(.secondary)
+            }.padding(.vertical,14)
+            Divider()
+            HStack(spacing:10) {
+                VStack(alignment:.leading,spacing:6) {
+                    HStack(spacing:8) {
+                        Text("翻译其他应用").font(.system(size:16,weight:.semibold))
+                        Button { app.showShortcut() } label: {
+                            Label(app.shortcut.isEmpty ? "设置快捷键" : app.shortcut,systemImage:"keyboard")
+                                .font(.system(size:12,weight:.semibold)).foregroundStyle(teal)
+                                .padding(.horizontal,8).padding(.vertical,3)
+                                .background(teal.opacity(0.08),in:RoundedRectangle(cornerRadius:6))
+                        }.buttonStyle(.plain).help("自定义框选快捷键")
+                    }
+                    Text(app.ready ? "打开 PDF、图片或软件，按快捷键后拖选英文。" :
+                            app.route.engine == .apple ? "首次使用需允许截屏，并安装系统英中语言包。" : "翻译其他应用前，请先允许截屏。")
+                        .foregroundStyle(.secondary).font(.system(size:12))
+                }
+                Spacer()
+                if app.ready {
+                    Button("开始框选") { app.capture?() }.buttonStyle(.borderedProminent).controlSize(.large)
+                } else {
+                    setupButton(app.hasPermission ? "已授权" : "允许录屏",app.hasPermission) { app.permission() }
+                    if app.route.engine == .apple {
+                        setupButton(app.languagesReady ? "语言包就绪" : app.downloading ? "准备中…" : "下载语言包",app.languagesReady) { app.prepare() }
+                            .disabled(app.downloading)
+                    }
+                }
+            }.padding(.top,21)
+            HStack {
+                Text(app.notice.isEmpty ? (app.route.engine == .apple ? "关闭此窗口后，译镜会留在菜单栏。" :
+                    "练习与框选都会将选中文字发送至 \(app.route.displayName.prefix(42))。截图保留在本机。") : app.notice)
+                    .font(.system(size:11.5)).foregroundStyle(app.notice.isEmpty ? Color.secondary : Color.orange)
+                Spacer()
+                Button("刷新状态") { app.refresh() }.buttonStyle(.plain).font(.system(size:11.5)).foregroundStyle(teal)
+            }.padding(.top,14)
+        }
+        .padding(.horizontal,28).padding(.top,34).padding(.bottom,22)
+        .frame(width:824)
+        .tint(teal)
+        .background(Color(nsColor:NSColor(hex:0xF5F8F8)))
+        .environment(\.colorScheme,.light)
+        .sheet(isPresented:$app.editingEngine) { EngineSettings(app:app) }
+        .sheet(isPresented:$app.editingShortcut) { ShortcutSettings(app:app) }
+        .translationTask(app.configuration) { session in await app.download(session) }
+    }
+
+    func key(_ key: String,_ text: String) -> some View {
+        HStack(spacing:6) {
+            Text(key).font(.system(size:11,weight:.medium)).padding(.horizontal,6).padding(.vertical,2)
+                .background(.white,in:RoundedRectangle(cornerRadius:4))
+                .overlay(RoundedRectangle(cornerRadius:4).stroke(.black.opacity(0.13)))
+            Text(text).font(.system(size:12)).foregroundStyle(.secondary)
+        }.padding(.trailing,5)
+    }
+    @ViewBuilder func setupButton(_ s:String,_ ok:Bool,_ task:@escaping () -> Void) -> some View {
+        if ok {
+            Label(s,systemImage:"checkmark.circle.fill").foregroundStyle(teal).font(.system(size:12,weight:.medium))
+        } else {
+            Button(s,action:task).controlSize(.large)
+        }
+    }
+}
+
+final class HotKey {
+    private var ref: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+    private var serial: UInt32 = 0
+    private(set) var registered: Shortcut?
+    let action: () -> Void
+    init(_ action:@escaping () -> Void) {
+        self.action = action
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),eventKind: UInt32(kEventHotKeyPressed))
+        let result = InstallEventHandler(GetApplicationEventTarget(), { _,event,pointer in
+            guard let event, let pointer else { return OSStatus(eventNotHandledErr) }
+            var id = EventHotKeyID()
+            let status = GetEventParameter(event,EventParamName(kEventParamDirectObject),EventParamType(typeEventHotKeyID),nil,
+                                           MemoryLayout<EventHotKeyID>.size,nil,&id)
+            let receiver = Unmanaged<HotKey>.fromOpaque(pointer).takeUnretainedValue()
+            guard status == noErr && id.signature == 0x49505452 && id.id == receiver.serial else { return OSStatus(eventNotHandledErr) }
+            receiver.action()
+            return noErr
+        },1,&type,Unmanaged.passUnretained(self).toOpaque(),&handler)
+        if result == noErr { _ = install(Shortcut.load()) }
+    }
+    func install(_ shortcut:Shortcut) -> Bool {
+        guard handler != nil, shortcut.valid, let code = shortcut.code else { return false }
+        if registered == shortcut { return true }
+        var next: EventHotKeyRef?
+        let id = EventHotKeyID(signature:0x49505452,id:serial &+ 1)
+        guard RegisterEventHotKey(code,shortcut.modifiers,id,GetApplicationEventTarget(),0,&next) == noErr,
+              let next else { return false }
+        if let ref { UnregisterEventHotKey(ref) }
+        serial = id.id
+        registered = shortcut
+        ref = next
+        return true
+    }
+    var enabled: Bool { ref != nil }
+    deinit {
+        if let ref { UnregisterEventHotKey(ref) }
+        if let handler { RemoveEventHandler(handler) }
+    }
+}
+
+@MainActor
+final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let model = AppModel()
+    private let bar = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+    private var window: NSWindow!
+    private var hotKey: HotKey?
+    private lazy var capture = CaptureController(mode:model.mode)
+    private var waiting = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installEditingMenu()
+        bar.button?.image = Brand.menuIcon
+        bar.button?.toolTip = "译镜 · 框选翻译"
+        model.changed = { [weak self] in self?.makeMenu() }
+        model.capture = { [weak self] in self?.begin(hideHome:true) }
+        model.pinPractice = { [weak self] in
+            guard let self, let view = self.model.practiceView, let result = view.readingResult,
+                  let window = view.window, let screen = window.screen else { return }
+            view.original.hide()
+            let target = window.convertToScreen(view.convert(view.bounds,to:nil))
+            let image = NSImage(cgImage:view.sampleImage(),size:Example.size)
+            self.capture.presentPin(result:result,image:image,target:target,screen:screen,mode:view.mode)
+        }
+        capture.onMode = { [weak self] mode in self?.model.mode = mode }
+        capture.onStateChange = { [weak self] in self?.makeMenu() }
+        model.changeShortcut = { [weak self] shortcut in
+            guard let self else { return }
+            guard self.hotKey?.install(shortcut) == true else {
+                self.model.shortcutError = "无法注册这个组合，可能已被占用。原设置已保留。"
+                return
+            }
+            shortcut.save()
+            self.model.shortcut = shortcut.display
+            self.model.editingShortcut = false
+            self.model.notice = ""
+            self.makeMenu()
+        }
+        hotKey = HotKey { [weak self] in self?.begin(hideHome:false) }
+        if hotKey?.enabled != true {
+            model.shortcut = ""
+            model.notice = "快捷键已被占用，可从菜单栏启动。"
+        }
+        makeMenu()
+        let host = NSHostingView(rootView: HomeView(app:model))
+        window = NSWindow(contentRect:NSRect(origin:.zero,size:host.fittingSize),
+                          styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        window.title = "译镜"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.backgroundColor = NSColor(hex:0xF5F8F8)
+        window.appearance = NSAppearance(named:.aqua)
+        window.contentView = host
+        window.center()
+        window.delegate = self
+        window.acceptsMouseMovedEvents = true
+        NotificationCenter.default.addObserver(self,selector:#selector(changedScreen),
+                 name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(changedApp),
+                 name:NSWorkspace.didActivateApplicationNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(changedScreen),
+                 name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
+        showHome()
+        Task(priority: .utility) { await OCR.prepare() }
+    }
+
+    // This accessory app has no storyboard or default Edit menu. Supply the
+    // responder-chain shortcuts used by the endpoint and secure text fields.
+    private func installEditingMenu() {
+        let main = NSMenu()
+        main.addItem(withTitle:"译镜",action:nil,keyEquivalent:"").submenu = NSMenu(title:"译镜")
+        let edit = NSMenu(title:"编辑")
+        edit.addItem(withTitle:"剪切",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
+        edit.addItem(withTitle:"拷贝",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
+        edit.addItem(withTitle:"粘贴",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+        edit.addItem(withTitle:"全选",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
+        main.addItem(withTitle:"编辑",action:nil,keyEquivalent:"").submenu = edit
+        NSApp.mainMenu = main
+    }
+
+    func makeMenu() {
+        let menu = NSMenu()
+        func item(_ title:String,_ action:Selector,_ key:String = "") -> NSMenuItem {
+            let entry = NSMenuItem(title:title,action:action,keyEquivalent:key)
+            entry.target = self; menu.addItem(entry); return entry
+        }
+        _ = item("打开译镜",#selector(showHome))
+        _ = item("框选翻译      "+model.shortcut,#selector(menuCapture))
+        _ = item("自定义快捷键…",#selector(editShortcut))
+        if SavedRegion.load() != nil {
+            _ = item("忘记上次选区",#selector(forgetRegion))
+        }
+        if capture.hasPin { _ = item("关闭固定译文",#selector(closePin)) }
+        menu.addItem(.separator())
+        for mode in Mode.allCases {
+            let entry = item(mode.rawValue,#selector(setMode(_:)))
+            entry.state = model.mode == mode ? .on : .off
+        }
+        menu.addItem(.separator())
+        _ = item("翻译引擎 · "+model.route.engine.rawValue+"…",#selector(showEngines))
+        if model.route.engine != .apple {
+            _ = item("切回 Apple 离线",#selector(useApple))
+        }
+        if #available(macOS 26.4,*), model.route.engine == .apple {
+            let strategy = item("优先使用高质量翻译",#selector(toggleStrategy))
+            strategy.state = UserDefaults.standard.bool(forKey:"fluent") ? .on : .off
+            strategy.toolTip = "启用 Apple 智能时使用高质量模型，速度可能较慢。不可用时系统自动采用标准模型。"
+        }
+        menu.addItem(.separator())
+        _ = item("退出译镜",#selector(quit),"q")
+        bar.menu = menu
+    }
+    @objc func setMode(_ sender:NSMenuItem) {
+        if let mode = Mode(rawValue:sender.title) { model.mode = mode }
+    }
+    @objc func menuCapture() { begin(hideHome:false) }
+    @objc func showEngines() { showHome(); if !model.editingShortcut { model.editingEngine = true } }
+    @objc func editShortcut() { showHome(); model.showShortcut() }
+    @objc func closePin() { capture.closePin() }
+    @objc func forgetRegion() {
+        capture.stop()
+        UserDefaults.standard.removeObject(forKey:SavedRegion.key)
+        makeMenu()
+    }
+    @objc func useApple() {
+        capture.stop()
+        model.editingEngine = false
+        model.route = .apple
+        model.refresh()
+    }
+    @objc func toggleStrategy() {
+        let defaults = UserDefaults.standard
+        defaults.set(!defaults.bool(forKey:"fluent"),forKey:"fluent")
+        makeMenu()
+    }
+    @objc func quit() { NSApp.terminate(nil) }
+    @objc func changedScreen() { if capture.active { capture.stop() } }
+    @objc func changedApp(_ event:Notification) {
+        if let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+           app.processIdentifier != getpid(), capture.active { capture.stop() }
+    }
+    @objc func showHome() {
+        if capture.active { capture.stop() }
+        model.refresh()
+        NSApp.activate(ignoringOtherApps:true)
+        window.deminiaturize(nil)
+        window.makeKeyAndOrderFront(nil)
+    }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
+        if window != nil { showHome() }
+        return true
+    }
+    func windowDidBecomeKey(_ notification:Notification) { model.refresh() }
+    func windowDidResignKey(_ notification:Notification) { model.practiceView?.original.hide() }
+    func begin(hideHome:Bool) {
+        if capture.active { capture.stop(); return }
+        guard !waiting, !model.editingEngine, !model.editingShortcut else { return }
+        waiting = true
+        Task {
+            defer { waiting = false }
+            model.hasPermission = CGPreflightScreenCaptureAccess()
+            if model.route.engine == .apple && !model.languagesReady {
+                model.languagesReady = await LanguageAvailability().status(from:OfflineTranslation.en,to:OfflineTranslation.zh) == .installed
+            }
+            guard model.ready else {
+                model.notice = "请先完成下方设置，或直接拖选练习文章。"
+                showHome(); return
+            }
+            if hideHome { window.orderOut(nil) }
+            if hideHome { try? await Task.sleep(for: .milliseconds(110)) }
+            capture.mode = model.mode
+            guard !model.editingEngine, !model.editingShortcut else { return }
+            capture.start(route:model.route,previewAvailable:model.languagesReady)
+        }
+    }
+}
+
+#if !CHECKS
+@main
+struct Launcher {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let delegate = Application()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+#endif
