@@ -1,11 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-APP="$PWD/dist/译镜.app"
+SPARKLE="$(./Tools/sparkle.sh)"
+APP="${LENSLATE_BUILD_DIR:-$PWD/dist}/译镜.app"
 # The renamed app retains the old bundle ID and must pass the same upgrade
 # checks even when the only installed copy has the original filename.
 PREVIOUS="$APP"
-if [[ ! -e "$APP" && -d "$PWD/dist/原译.app" ]]; then
+if [[ ! -e "$APP" && -z "${LENSLATE_BUILD_DIR:-}" && -d "$PWD/dist/原译.app" ]]; then
     PREVIOUS="$PWD/dist/原译.app"
 fi
 SIGNER="${SIGNING_IDENTITY:-InPlaceTranslate Local Signing (local.zero.InPlaceTranslate)}"
@@ -13,16 +14,18 @@ if [[ "$SIGNER" == "-" ]]; then
     echo "更新包需要固定的代码签名身份。首次本地构建可执行 ./Tools/local-signing.sh。" >&2
     exit 1
 fi
-mkdir -p .build/cache dist
+mkdir -p .build/cache "$(dirname "$APP")"
 STAGE="$(mktemp -d "$PWD/.build/package.XXXXXX")/译镜.app"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp Resources/Info.plist "$STAGE/Contents/Info.plist"
 cp Resources/AppIcon.icns "$STAGE/Contents/Resources/"
+./Tools/embed-sparkle.sh "$SPARKLE" "$STAGE" "$SIGNER"
 swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx15.0" \
+    -F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
     -module-cache-path "$PWD/.build/cache" -O -whole-module-optimization \
     Sources/*.swift -o "$STAGE/Contents/MacOS/InPlace"
 codesign --force --timestamp=none --sign "$SIGNER" --identifier local.zero.InPlaceTranslate "$STAGE"
-codesign --verify --strict "$STAGE"
+codesign --verify --deep --strict "$STAGE"
 requirement() {
     codesign --display -r- "$1" 2>&1 | sed -nE 's/^(# )?designated => //p'
 }
@@ -40,5 +43,5 @@ if [[ -d "$PREVIOUS" ]]; then
     mv "$PREVIOUS" "${STAGE%/*}/previous-build"
 fi
 mv "$STAGE" "$APP"
-codesign --verify --strict "$APP"
+codesign --verify --deep --strict "$APP"
 printf '%s\n' "$APP"

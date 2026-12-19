@@ -207,6 +207,22 @@ extension Checks {
         assert(info["CFBundlePackageType"] as? String == "APPL")
         assert(info["LSUIElement"] as? Bool != true && info["LSBackgroundOnly"] as? Bool != true)
         assert(info["LSApplicationCategoryType"] as? String == "public.app-category.utilities")
+        assert(info["SUFeedURL"] as? String == "https://r8c1.github.io/Lenslate/appcast.xml")
+        assert(Data(base64Encoded: info["SUPublicEDKey"] as! String)?.count == 32)
+        for key in ["SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed",
+                    "SURequireFeedBundleIdentifier", "SUEnableAutomaticChecks"] {
+            assert(info[key] as? Bool == true)
+        }
+        assert(info["SUScheduledCheckInterval"] as? Int == 86400)
+        assert(info["SUAutomaticallyUpdate"] as? Bool == false)
+        assert(info["SUAllowsPackageUpdates"] as? Bool == false)
+        #if arch(arm64)
+        let updater = UpdateMenu()
+        let menu = NSMenu()
+        updater.addItems(to: menu)
+        assert(menu.item(withTitle: "检查更新…")?.target != nil)
+        assert(menu.item(withTitle: "每天自动检查更新")?.target === updater)
+        #endif
         let name = info["CFBundleIconFile"] as! String
         let icon = NSImage(contentsOf:root.appendingPathComponent("Resources/\(name).icns"))!
         let sizes = Set(icon.representations.map(\.pixelsWide))

@@ -1,0 +1,2 @@
+# Sparkle verifies the exact bytes of this signed XML file.
+docs/appcast.xml -text

@@ -6,13 +6,25 @@
     <key>CFBundleDisplayName</key><string>译镜</string>
     <key>CFBundleExecutable</key><string>InPlace</string>
     <key>CFBundleIdentifier</key><string>local.zero.InPlaceTranslate</string>
-    <key>CFBundleVersion</key><string>6</string>
-    <key>CFBundleShortVersionString</key><string>0.4.2</string>
+    <key>CFBundleVersion</key><string>7</string>
+    <key>CFBundleShortVersionString</key><string>0.4.3</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>SUFeedURL</key><string>https://r8c1.github.io/Lenslate/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>DlxLMvsVipxHfiTWjwGp+EqBPsvGZi2SclLycD3Gcwo=</string>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SURequireFeedBundleIdentifier</key><true/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SUAllowsKeyRotationBeforeExtraction</key><false/>
+    <key>SUAllowsPackageUpdates</key><false/>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUScheduledCheckInterval</key><integer>86400</integer>
+    <key>SUAutomaticallyUpdate</key><false/>
+    <key>SUAllowsAutomaticUpdates</key><false/>
+    <key>SUEnableSystemProfiling</key><false/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSScreenCaptureUsageDescription</key><string>译镜只在你框选时截取选区，在本机识别文字。选用外部翻译服务时，仅发送选区文字。</string>
 </dict>

@@ -94,7 +94,7 @@ struct HomeView: View {
             HStack(spacing:10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width:40,height:40)
                 Text("译镜").font(.system(size:22,weight:.bold))
-                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.4.2"))
+                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.4.3"))
                     .font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing:8) {
@@ -255,6 +255,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let bar = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
     private var window: NSWindow!
     private var hotKey: HotKey?
+    private let updates = UpdateMenu()
     private lazy var capture = CaptureController(mode:model.mode)
     private var waiting = false
 
@@ -312,6 +313,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(changedScreen),
                  name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
         showHome()
+        updates.start()
         Task(priority: .utility) { await OCR.prepare() }
     }
 
@@ -320,6 +322,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func installMainMenu() {
         let main = NSMenu()
         let app = NSMenu(title:"译镜")
+        updates.addItems(to:app)
         app.addItem(withTitle:"隐藏译镜",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
         app.addItem(.separator())
         app.addItem(withTitle:"退出译镜",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
@@ -366,6 +369,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             strategy.toolTip = "启用 Apple 智能时使用高质量模型，速度可能较慢。不可用时系统自动采用标准模型。"
         }
         menu.addItem(.separator())
+        updates.addItems(to:menu)
         _ = item("退出译镜",#selector(quit),"q")
         bar.menu = menu
     }

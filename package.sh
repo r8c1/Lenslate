@@ -4,10 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 kind="${1:-all}"
 case "$kind" in all|pkg|dmg) ;; *) echo "用法: ./package.sh [all|dmg|pkg]" >&2; exit 2;; esac
-app="$PWD/dist/译镜.app"
+app="${LENSLATE_BUILD_DIR:-$PWD/dist}/译镜.app"
 info="$app/Contents/Info.plist"
 [[ -f "$info" ]] || { echo "请先执行 ./build.sh 生成译镜。" >&2; exit 1; }
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 version="$(plutil -extract CFBundleShortVersionString raw "$info")"
 minimum="$(plutil -extract LSMinimumSystemVersion raw "$info")"
 bundle="$(plutil -extract CFBundleIdentifier raw "$info")"
@@ -16,7 +16,7 @@ arch="$(lipo -archs "$app/Contents/MacOS/$executable")"
 [[ "$bundle" == "local.zero.InPlaceTranslate" && "$version" =~ ^[0-9.]+$ && "$minimum" =~ ^[0-9.]+$ ]]
 case "$arch" in arm64|x86_64) ;; *) echo "不支持此架构组合 $arch" >&2; exit 1;; esac
 
-mkdir -p .build/cache
+mkdir -p .build/cache dist
 work="$(mktemp -d "$PWD/.build/installer.XXXXXXXX")"
 mounted=false
 cleanup() {
@@ -33,8 +33,26 @@ name="译镜-$version-$arch"
 dest="$PWD/dist"
 verify_copy() {
     test -x "$1/Contents/MacOS/$executable"
-    diff -qr "$app" "$1"
-    codesign --verify --strict "$1"
+    # Compare links as links. Sparkle.framework includes aliases to Versions/B.
+    /usr/bin/python3 - "$app" "$1" <<'PY'
+from pathlib import Path
+import hashlib, os, sys
+def contents(path):
+    root = Path(path)
+    result = {}
+    for entry in root.rglob('*'):
+        name = entry.relative_to(root)
+        if entry.is_symlink():
+            result[name] = ('link', os.readlink(entry))
+        elif entry.is_dir():
+            result[name] = ('directory',)
+        else:
+            result[name] = ('file', entry.stat().st_mode & 0o111, hashlib.sha256(entry.read_bytes()).digest())
+    return result
+if contents(sys.argv[1]) != contents(sys.argv[2]):
+    raise SystemExit("安装包内的应用与签名构建不一致")
+PY
+    codesign --verify --deep --strict "$1"
 }
 
 if [[ "$kind" != dmg ]]; then
