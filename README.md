@@ -6,7 +6,7 @@
 
 <p align="center">框选 Mac 上的英文，直接在原处阅读中文。</p>
 <p align="center">macOS 15+ · Swift · 英语 → 简体中文 · v0.4.1</p>
-<p align="center"><a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.1/Lenslate-0.4.1-arm64.dmg">下载 DMG</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.1/Lenslate-0.4.1-arm64.pkg">下载 PKG</a> · <a href="https://github.com/r8c1/Lenslate/releases/tag/v0.4.1">发行说明与校验值</a></p>
+<p align="center"><a href="https://r8c1.github.io/Lenslate/">官网与交互演示</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.1/Lenslate-0.4.1-arm64.dmg">下载 DMG</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.4.1/Lenslate-0.4.1-arm64.pkg">下载 PKG</a> · <a href="https://github.com/r8c1/Lenslate/releases/tag/v0.4.1">发行说明与校验值</a></p>
 
 ![双栏网页的固定双语效果，使用内置示例和预置译文](docs/bilingual.png)
 
