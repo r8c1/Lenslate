@@ -14,8 +14,16 @@
   <meta property="og:url" content="https://r8c1.github.io/Lenslate/">
   <meta property="og:image" content="https://r8c1.github.io/Lenslate/assets/alps.jpg">
   <link rel="preload" href="assets/alps.jpg" as="image">
-  <link rel="stylesheet" href="site.css">
-  <script src="site.js" defer></script>
+  <script>
+    if (!location.hash && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.classList.add('starting');
+      // If scripts fail to load, always leave the real page available.
+      setTimeout(() => document.documentElement.classList.remove('starting'), 2200);
+    }
+  </script>
+  <link rel="stylesheet" href="site.css?v=2">
+  <script src="site.js?v=2" defer></script>
+  <script src="opening.js?v=2" defer></script>
 </head>
 <body id="top">
   <svg class="sprites" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -40,6 +48,7 @@
         <a href="#demo">交互演示</a><a href="#keys">快捷操作</a><a href="#engines">翻译引擎</a><a href="#faq">常见问题</a>
       </nav>
       <div class="nav-end">
+        <button type="button" id="opening" hidden><svg><use href="#replay-icon"/></svg><span>重播开场</span></button>
         <a class="github" href="https://github.com/r8c1/Lenslate"><svg><use href="#github"/></svg>GitHub<svg><use href="#out"/></svg></a>
         <button class="burger" type="button" aria-controls="links" aria-expanded="false" aria-label="菜单"><span></span><span></span></button>
       </div>
@@ -49,7 +58,7 @@
     <section class="hero" aria-labelledby="headline">
       <div class="scenery" aria-hidden="true"></div>
       <div class="pitch">
-        <h1 id="headline"><span class="marked">框选<i></i><i></i><i></i><i></i></span>即译，原位对照</h1>
+        <h1 id="headline"><span class="line"><span class="marked">框选<i></i><i></i><i></i><i></i></span>即译，原位对照</span></h1>
         <p>在 Mac 上框选 PDF、网页、图片或软件里的英文，松手就能读中文。</p>
         <div class="actions">
           <a class="button primary" href="#download"><svg><use href="#apple"/></svg>下载 macOS 版</a>

@@ -51,7 +51,8 @@ nav a:hover, .github:hover, footer a:hover, .version:hover { color: var(--blue) 
     url(assets/alps.jpg) center top / 100% 100% no-repeat, #cee5ff;
   transform: translateY(var(--drift, 0px));
 }
-.pitch { padding: 0 16px; animation: enter .8s var(--ease) both }
+.pitch { padding: 0 16px }
+.line { display: inline-block }
 h1 {
   font-size: clamp(50px, 5.4vw, 90px); letter-spacing: -.046em;
   font-weight: 760; line-height: 1.24; text-wrap: balance;
@@ -83,7 +84,7 @@ h1 {
 .ghost:hover { background: white }
 .button:hover { transform: translateY(-2px) }
 .button:active { transform: scale(.97) }
-.version { font-size: 14px; color: #3e5671; font-weight: 500 }
+.version { display: inline-block; font-size: 14px; color: #3e5671; font-weight: 500 }
 .version span, .notice span { margin: 0 .5em }
 
 /* A live PDF page, not a raster screenshot. */
@@ -92,7 +93,6 @@ h1 {
   text-align: left; background: #fff;
   border: 1px solid #ffffffd9; border-radius: 19px;
   box-shadow: 0 0 0 1px #28406315, 0 35px 90px -24px #0f30524a, 0 6px 24px #14386517;
-  animation: open .95s .08s var(--ease) both;
 }
 .chrome {
   height: 49px; position: relative; display: flex; align-items: center; justify-content: center;
@@ -141,7 +141,7 @@ h1 {
   fill: #0b121c; stroke: white; stroke-width: 2.2;
   filter: drop-shadow(0 2px 2px #0004);
 }
-.passage:is(.waiting, .scanning) .zh, .passage.waiting .frame { visibility: hidden }
+.passage.scanning .zh { visibility: hidden }
 .passage.flash .translated .zh { animation: translate-in .4s var(--ease) both }
 .passage.flash .translated:nth-child(2) .zh { animation-delay: .08s }
 .passage.flash .translated:nth-child(3) .zh { animation-delay: .16s }
@@ -227,11 +227,6 @@ footer { gap: 28px; padding-block: 26px; font-size: 14px; color: #304966 }
 footer .brand { margin-right: auto; color: var(--ink) }
 footer a { gap: 4px }
 
-@keyframes enter { from { opacity: 0; transform: translateY(20px) } }
-@keyframes open {
-  from { opacity: 0; transform: perspective(1100px) translateY(65px) rotateX(9deg) scale(.93) }
-  to { opacity: 1; transform: none }
-}
 @keyframes scan {
   from { width: 0; height: 0; opacity: 0 }
   8% { opacity: 1 }
@@ -349,4 +344,73 @@ footer a { gap: 4px }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto }
   *, *::before, *::after { animation: none !important; transition: none !important }
+}
+
+/* Opening choreography. The document underneath always keeps its final layout. */
+.starting :is(header,.hero) { visibility: hidden }
+.starting body, .building .hero::before {
+  background: radial-gradient(#c9d8eb 1px, transparent 1.2px) center / 24px 24px, #f7fbff;
+}
+.building .hero::before {
+  content: ''; position: absolute; inset: 0; z-index: -2; pointer-events: none;
+  mask-image: linear-gradient(black 0 48%,transparent 78%);
+}
+#opening:not([hidden]) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 13px; font-weight: 530; padding: 7px 12px; margin-right: 20px;
+  border-radius: 24px; background: #ffffff73; border: 1px solid #fff9;
+}
+#opening:hover { background: #fff }
+#opening svg { width: 15px; height: 15px }
+.building #opening svg { display: none }
+.building #opening::after {
+  content: ''; width: 7px; height: 7px; border: solid currentColor;
+  border-width: 1.6px 1.6px 0 0; transform: rotate(45deg); margin-right: 2px;
+}
+.building .button { transition: none }
+.workshop {
+  position: absolute; z-index: 5; inset: 0 0 auto; height: 100vh;
+  pointer-events: none; user-select: none; overflow: clip;
+}
+.hand, .guide {
+  position: absolute; top: 0; left: 0; color: var(--tool);
+  transform-origin: 0 0;
+}
+.hand { filter: drop-shadow(0 2px 3px #14264135); white-space: nowrap }
+.hand svg {
+  display: block; margin: -2px 0 0 -2px; width: 26px; height: 29px;
+  fill: currentColor; stroke: white; stroke-width: 2;
+}
+.hand span {
+  position: absolute; left: 18px; top: 19px; border-radius: 3px 12px 12px 12px;
+  font-size: 12px; line-height: 1.2; font-weight: 600; color: #fff;
+  background: var(--tool); padding: 5px 10px;
+}
+.hand.flip span { left: auto; right: 15px; border-radius: 12px 3px 12px 12px }
+.guide { border: 1.5px solid; box-shadow: 0 0 0 1px #ffffff4d }
+.guide::after, .guide::before {
+  content: ''; position: absolute; width: 8px; height: 8px;
+  border: 1.5px solid; background: white; transform: translate(-50%,-50%);
+}
+.guide::before { left: 0; top: 0 }
+.guide::after { top: 100%; left: 100% }
+.guide span {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  padding: 4px 7px; border-radius: 5px; white-space: nowrap;
+  background: var(--tool); color: white; font: 11px/1.1 ui-monospace, monospace;
+}
+@media (max-width: 970px) {
+  #opening:not([hidden]) { font-size: 12px; padding: 6px 9px; margin-right: 12px }
+  .nav { font-size: 14px }
+  nav { gap: 18px }
+}
+@media (max-width: 680px) {
+  .nav .github { font-size: 0; gap: 0 }
+  .hand svg { width: 20px; height: 23px }
+  .hand span { font-size: 10px; padding: 4px 7px; left: 13px; top: 16px }
+  .guide span { font-size: 9px; padding: 3px 5px }
+  #opening:not([hidden]) { margin-right: 10px }
+}
+@media (max-width: 370px) {
+  .nav .brand span { display: none }
 }

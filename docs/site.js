@@ -74,15 +74,12 @@
   sizePage();
   window.addEventListener('resize', sizePage);
   document.fonts.ready.then(sizePage);
-  if (!motion.matches && !location.hash) {
-    passage.classList.add('waiting');
-    timer = setTimeout(() => {
-      passage.classList.remove('waiting');
-      play();
-    }, 390);
-  }
+  // Full-page replay restores the original sample even after a partial selection.
+  document.addEventListener('lenslate:reset', () => {
+    render('both', full, false);
+    hint.textContent = initialHint;
+  });
   function interact() {
-    passage.classList.remove('waiting');
     stop();
   }
   find('#replay').addEventListener('click', () => { interact(); play(); });
