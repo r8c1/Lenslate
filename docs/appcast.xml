@@ -5,20 +5,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>译镜</title>
         <sparkle:bundleIdentifier>local.zero.InPlaceTranslate</sparkle:bundleIdentifier>
         <item>
-            <title>0.4.3</title>
-            <pubDate>Sat, 19 Dec 2026 22:06:07 +0800</pubDate>
-            <sparkle:version>7</sparkle:version>
-            <sparkle:shortVersionString>0.4.3</sparkle:shortVersionString>
+            <title>0.5.0</title>
+            <pubDate>Sun, 20 Dec 2026 12:16:55 +0800</pubDate>
+            <sparkle:version>9</sparkle:version>
+            <sparkle:shortVersionString>0.5.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[- 在菜单栏的放大镜菜单或「译镜」菜单中点击「检查更新…」，即可查看新版和更新说明。
-- 默认每天自动检查一次，可随时关闭。发现新版后可以选择安装、稍后提醒或跳过该版本。
-- 更新时显示下载进度，验证更新清单和安装包签名后再安装并重启。
+            <description sparkle:format="markdown"><![CDATA[- 新增划词翻译。在浏览器、文稿或带文字层的 PDF 中选中英文，按 ⌥D 查看中文。首次使用按提示允许辅助功能，无需录屏权限。
+- 单词、短句和长段落都能在浮窗阅读。支持展开、复制原文或译文、复制双语、固定对照和 Esc 关闭。
+- 划词沿用当前引擎。Apple 默认离线翻译，使用 DeepL、Ollama 或自定义模型时，每次发送前都会显示目的地址并请你确认。
+- 仍可用 ⌥⇧T 框选图片或扫描件。两种快捷键可分别设置，保留已有的框选配置。
+- 包含 0.4.4 的阅读修复，改善含链接句子、跨栏阅读顺序和未显示译文的查看与重试。
 ]]></description>
-            <enclosure url="https://github.com/r8c1/Lenslate/releases/download/v0.4.3/Lenslate-0.4.3-arm64.dmg" length="5728054" type="application/octet-stream" sparkle:edSignature="j2HYNizih4YkAq88QfG0EpHs6R5+KYFopxjJQjIwt63t20SOxY8PjpA9p8ff4PL1/XargkHPLXc+h4YA/iRBCg=="></enclosure>
+            <enclosure url="https://github.com/r8c1/Lenslate/releases/download/v0.5.0/Lenslate-0.5.0-arm64.dmg" length="5882390" type="application/octet-stream" sparkle:edSignature="eB7XMmhg3S5CNyAETFtPJdap5YcIFhi0eq8Bj59ppoC7ZkpTCI8XpN5KODrBcpPSyqDR3z/otZpXel3OW/bIDg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: WQfwxs2WKoJnwDCS/yTNK4DXwlq1UOXahtOlxtSxyT7+OkWdOTT5SIihvU8y3QxBpU1L+Nzcdb8hJ4m6ciU0CQ==
-length: 1626
+edSignature: fP5U42T/GjVao2BaMYyhYR7/Ipg1Q1DOSCStu20M1sBUUkNA0tza4EAFonRSmSbZk/w+I8NEwaz9dDk5ZYipCA==
+length: 1983
 -->
