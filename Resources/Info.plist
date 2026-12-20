@@ -6,8 +6,8 @@
     <key>CFBundleDisplayName</key><string>译镜</string>
     <key>CFBundleExecutable</key><string>InPlace</string>
     <key>CFBundleIdentifier</key><string>local.zero.InPlaceTranslate</string>
-    <key>CFBundleVersion</key><string>7</string>
-    <key>CFBundleShortVersionString</key><string>0.4.3</string>
+    <key>CFBundleVersion</key><string>9</string>
+    <key>CFBundleShortVersionString</key><string>0.5.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>

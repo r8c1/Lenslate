@@ -148,7 +148,10 @@ struct Paint {
 
 struct Typesetter {
     let reading: Reading
-    let translations: [Int: String]
+    var translations: [Int: String]
+    var draftIDs = Set<Int>()
+    var failures = [Int:String]()
+    var routeID: UUID?
 
     func plan(_ mode: Mode) -> [Paint] {
         var layout = PageLayout()

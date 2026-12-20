@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(mode.rawValue,forKey:"mode"); changed?() }
     }
     @Published var hasPermission = false
+    @Published var accessibilityReady = false
+    var explainSelection: (() -> Void)?
     @Published var languagesReady = false
     @Published var editingEngine = false
     @Published var route = TranslationRoute.apple {
@@ -18,10 +20,12 @@ final class AppModel: ObservableObject {
     @Published var configuration: TranslationSession.Configuration?
     @Published var notice = ""
     @Published var practiceStatus = ""
+    @Published var practiceReport: ReadingReport?
+    @Published var canRepeat = SavedRegion.load() != nil
     weak var practiceView: PracticeView?
     var pinPractice: (() -> Void)?
     @Published var practicing = false {
-        didSet { if !practicing { practiceStatus = "" } }
+        didSet { if !practicing { practiceStatus = ""; practiceReport = nil } }
     }
     var livePractice: Bool {
         if route.engine != .apple { return true }
@@ -32,13 +36,16 @@ final class AppModel: ObservableObject {
         didSet { practicing = false }
     }
     @Published var shortcut = Shortcut.load().display
+    @Published var selectionShortcut = Shortcut.load(.selection).display
+    @Published var shortcutAction = ShortcutAction.capture
     @Published var draftShortcut = Shortcut.standard
     @Published var editingShortcut = false
     @Published var shortcutError = ""
-    var changeShortcut: ((Shortcut) -> Void)?
-    func showShortcut() {
+    var changeShortcut: ((ShortcutAction,Shortcut) -> Void)?
+    func showShortcut(_ action:ShortcutAction = .capture) {
         guard !editingEngine else { return }
-        draftShortcut = Shortcut.load()
+        shortcutAction = action
+        draftShortcut = Shortcut.load(action)
         shortcutError = ""
         editingShortcut = true
     }
@@ -49,6 +56,7 @@ final class AppModel: ObservableObject {
     func flip() { mode = mode.next }
 
     func refresh() {
+        accessibilityReady = AXIsProcessTrusted()
         hasPermission = CGPreflightScreenCaptureAccess()
         Task {
             let status = await LanguageAvailability().status(from:OfflineTranslation.en, to:OfflineTranslation.zh)
@@ -94,7 +102,7 @@ struct HomeView: View {
             HStack(spacing:10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width:40,height:40)
                 Text("译镜").font(.system(size:22,weight:.bold))
-                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.4.3"))
+                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.5.0"))
                     .font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing:8) {
@@ -122,12 +130,17 @@ struct HomeView: View {
                 Spacer()
                 if app.practicing {
                     Menu("操作") {
+                        if let report = app.practiceReport, !report.issues.isEmpty {
+                            Button("查看详情或重试") { app.practiceView?.openReview() }
+                            Text(report.copyScope)
+                        }
                         Button("固定译文") { app.pinPractice?() }
                         Divider()
                         ForEach(CopyKind.allCases,id:\.self) { kind in
                             Button("复制"+kind.rawValue) { app.practiceView?.copyReading(kind) }
+                                .disabled(kind == .target && app.practiceReport?.translated == 0)
                         }
-                    }.fixedSize().controlSize(.small)
+                    }.fixedSize().controlSize(.small).disabled(app.livePractice && app.practiceReport == nil)
                     Button("还原") { app.practicing = false }.buttonStyle(.plain).foregroundStyle(teal)
                 }
                 Picker("模式",selection:$app.mode) {
@@ -143,14 +156,18 @@ struct HomeView: View {
                 key("空格","按住看原文")
                 key("Esc","恢复")
                 Spacer()
-                Text(app.practiceStatus.isEmpty ? (app.livePractice ? "拖选英文，实时识别并翻译" : "拖选上方英文体验预置译文") : app.practiceStatus)
+                Text(app.practiceStatus.isEmpty ? (app.livePractice ? "练习会选中整段，跨应用仅识别框内文字" : "拖选体验预置译文，跨应用仅识别框内文字") : app.practiceStatus)
                     .lineLimit(1).font(.system(size:11)).foregroundStyle(.secondary)
+                if let report = app.practiceReport, !report.issues.isEmpty {
+                    Button("查看详情") { app.practiceView?.openReview() }
+                        .buttonStyle(.plain).foregroundStyle(teal).font(.system(size:12,weight:.medium))
+                }
             }.padding(.vertical,14)
             Divider()
             HStack(spacing:10) {
                 VStack(alignment:.leading,spacing:6) {
                     HStack(spacing:8) {
-                        Text("翻译其他应用").font(.system(size:16,weight:.semibold))
+                        Text("框选翻译").font(.system(size:16,weight:.semibold))
                         Button { app.showShortcut() } label: {
                             Label(app.shortcut.isEmpty ? "设置快捷键" : app.shortcut,systemImage:"keyboard")
                                 .font(.system(size:12,weight:.semibold)).foregroundStyle(teal)
@@ -158,7 +175,9 @@ struct HomeView: View {
                                 .background(teal.opacity(0.08),in:RoundedRectangle(cornerRadius:6))
                         }.buttonStyle(.plain).help("自定义框选快捷键")
                     }
-                    Text(app.ready ? "打开 PDF、图片或软件，按快捷键后拖选英文。" :
+                    Text(app.shortcut.isEmpty ? "快捷键不可用，请重新设置或从菜单栏框选。" :
+                         app.ready && app.canRepeat ? "按快捷键后按回车可复用上次选区，也可重新拖选。" :
+                         app.ready ? "打开自己的 PDF、图片或软件，按快捷键后拖选英文。" :
                             app.route.engine == .apple ? "首次使用需允许截屏，并安装系统英中语言包。" : "翻译其他应用前，请先允许截屏。")
                         .foregroundStyle(.secondary).font(.system(size:12))
                 }
@@ -172,7 +191,30 @@ struct HomeView: View {
                             .disabled(app.downloading)
                     }
                 }
-            }.padding(.top,21)
+            }.padding(.top,14)
+            HStack(spacing:10) {
+                VStack(alignment:.leading,spacing:6) {
+                    HStack(spacing:8) {
+                        Text("划词翻译").font(.system(size:16,weight:.semibold))
+                        Button { app.showShortcut(.selection) } label: {
+                            Label(app.selectionShortcut.isEmpty ? "设置快捷键" : app.selectionShortcut,systemImage:"keyboard")
+                                .font(.system(size:12,weight:.semibold)).foregroundStyle(teal)
+                                .padding(.horizontal,8).padding(.vertical,3)
+                                .background(teal.opacity(0.08),in:RoundedRectangle(cornerRadius:6))
+                        }.buttonStyle(.plain).help("自定义划词快捷键")
+                    }
+                    Text(app.selectionShortcut.isEmpty ? "快捷键不可用，请重新设置或从菜单栏划词。" :
+                        "在浏览器、文稿或 PDF 中选中英文，再按快捷键。首次使用需允许辅助功能。")
+                        .foregroundStyle(.secondary).font(.system(size:12))
+                }
+                Spacer()
+                if app.accessibilityReady {
+                    Label("辅助功能已允许",systemImage:"checkmark.circle.fill")
+                        .font(.system(size:12,weight:.medium)).foregroundStyle(teal)
+                } else {
+                    Button("设置辅助功能") { app.explainSelection?() }.controlSize(.large)
+                }
+            }.padding(.top,14)
             HStack {
                 Text(app.notice.isEmpty ? (app.route.engine == .apple ? "关闭此窗口后，译镜会留在菜单栏。" :
                     "练习与框选都会将选中文字发送至 \(app.route.displayName.prefix(42))。截图保留在本机。") : app.notice)
@@ -208,90 +250,66 @@ struct HomeView: View {
     }
 }
 
-final class HotKey {
-    private var ref: EventHotKeyRef?
-    private var handler: EventHandlerRef?
-    private var serial: UInt32 = 0
-    private(set) var registered: Shortcut?
-    let action: () -> Void
-    init(_ action:@escaping () -> Void) {
-        self.action = action
-        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),eventKind: UInt32(kEventHotKeyPressed))
-        let result = InstallEventHandler(GetApplicationEventTarget(), { _,event,pointer in
-            guard let event, let pointer else { return OSStatus(eventNotHandledErr) }
-            var id = EventHotKeyID()
-            let status = GetEventParameter(event,EventParamName(kEventParamDirectObject),EventParamType(typeEventHotKeyID),nil,
-                                           MemoryLayout<EventHotKeyID>.size,nil,&id)
-            let receiver = Unmanaged<HotKey>.fromOpaque(pointer).takeUnretainedValue()
-            guard status == noErr && id.signature == 0x49505452 && id.id == receiver.serial else { return OSStatus(eventNotHandledErr) }
-            receiver.action()
-            return noErr
-        },1,&type,Unmanaged.passUnretained(self).toOpaque(),&handler)
-        if result == noErr { _ = install(Shortcut.load()) }
-    }
-    func install(_ shortcut:Shortcut) -> Bool {
-        guard handler != nil, shortcut.valid, let code = shortcut.code else { return false }
-        if registered == shortcut { return true }
-        var next: EventHotKeyRef?
-        let id = EventHotKeyID(signature:0x49505452,id:serial &+ 1)
-        guard RegisterEventHotKey(code,shortcut.modifiers,id,GetApplicationEventTarget(),0,&next) == noErr,
-              let next else { return false }
-        if let ref { UnregisterEventHotKey(ref) }
-        serial = id.id
-        registered = shortcut
-        ref = next
-        return true
-    }
-    var enabled: Bool { ref != nil }
-    deinit {
-        if let ref { UnregisterEventHotKey(ref) }
-        if let handler { RemoveEventHandler(handler) }
-    }
-}
-
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = AppModel()
     private let bar = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
     private var window: NSWindow!
-    private var hotKey: HotKey?
+    private var hotKeys: HotKeys?
     private let updates = UpdateMenu()
     private lazy var capture = CaptureController(mode:model.mode)
     private var waiting = false
+    private let selection = SelectionController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
         bar.button?.image = Brand.menuIcon
-        bar.button?.toolTip = "译镜 · 框选翻译"
-        model.changed = { [weak self] in self?.makeMenu() }
+        bar.button?.toolTip = "译镜 · 划词与框选翻译"
+        selection.route = { [weak self] in self?.model.route ?? .apple }
+        selection.languagesReady = { [weak self] in self?.model.languagesReady == true }
+        model.explainSelection = { [weak self] in
+            guard let self else { return }
+            self.model.accessibilityReady = AXIsProcessTrusted()
+            if !self.model.accessibilityReady { self.selection.start() }
+        }
+        selection.onHome = { [weak self] in self?.showHome() }
+        selection.onCapture = { [weak self] in self?.begin(hideHome:false) }
+        selection.onPinChanged = { [weak self] in self?.makeMenu() }
+        model.changed = { [weak self] in self?.selection.environmentChanged(); self?.makeMenu() }
         model.capture = { [weak self] in self?.begin(hideHome:true) }
+        capture.currentRoute = { [weak self] in self?.model.route }
         model.pinPractice = { [weak self] in
-            guard let self, let view = self.model.practiceView, let result = view.readingResult,
+            guard let self, !self.model.livePractice || self.model.practiceReport != nil,
+                  let view = self.model.practiceView, let result = view.readingResult,
                   let window = view.window, let screen = window.screen else { return }
             view.original.hide()
+            view.review.close()
             let target = window.convertToScreen(view.convert(view.bounds,to:nil))
             let image = NSImage(cgImage:view.sampleImage(),size:Example.size)
             self.capture.presentPin(result:result,image:image,target:target,screen:screen,mode:view.mode)
         }
         capture.onMode = { [weak self] mode in self?.model.mode = mode }
         capture.onStateChange = { [weak self] in self?.makeMenu() }
-        model.changeShortcut = { [weak self] shortcut in
+        capture.onRead = { [weak self] in self?.model.canRepeat = SavedRegion.load() != nil }
+        model.changeShortcut = { [weak self] action,shortcut in
             guard let self else { return }
-            guard self.hotKey?.install(shortcut) == true else {
+            guard self.hotKeys?.install(shortcut,for:action) == true else {
                 self.model.shortcutError = "无法注册这个组合，可能已被占用。原设置已保留。"
                 return
             }
-            shortcut.save()
-            self.model.shortcut = shortcut.display
+            shortcut.save(action)
+            self.syncShortcuts()
             self.model.editingShortcut = false
             self.model.notice = ""
             self.makeMenu()
         }
-        hotKey = HotKey { [weak self] in self?.begin(hideHome:false) }
-        if hotKey?.enabled != true {
-            model.shortcut = ""
-            model.notice = "快捷键已被占用，可从菜单栏启动。"
+        hotKeys = HotKeys { [weak self] action in
+            switch action {
+            case .capture: self?.begin(hideHome:false)
+            case .selection: self?.translateSelection()
+            }
         }
+        syncShortcuts()
         makeMenu()
         let host = NSHostingView(rootView: HomeView(app:model))
         window = NSWindow(contentRect:NSRect(origin:.zero,size:host.fittingSize),
@@ -340,6 +358,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.mainMenu = main
     }
 
+    private func syncShortcuts() {
+        model.shortcut = hotKeys?.bindings.keys[.capture]?.display ?? ""
+        model.selectionShortcut = hotKeys?.bindings.keys[.selection]?.display ?? ""
+    }
+
     func makeMenu() {
         let menu = NSMenu()
         func item(_ title:String,_ action:Selector,_ key:String = "") -> NSMenuItem {
@@ -348,10 +371,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         _ = item("打开译镜",#selector(showHome))
         _ = item("框选翻译      "+model.shortcut,#selector(menuCapture))
-        _ = item("自定义快捷键…",#selector(editShortcut))
+        _ = item("划词翻译      "+model.selectionShortcut,#selector(translateSelection))
+        _ = item("自定义框选快捷键…",#selector(editShortcut))
+        _ = item("自定义划词快捷键…",#selector(editSelectionShortcut))
         if SavedRegion.load() != nil {
             _ = item("忘记上次选区",#selector(forgetRegion))
         }
+        if selection.pinned != nil { _ = item("关闭固定划词",#selector(closeSelectionPin)) }
         if capture.hasPin { _ = item("关闭固定译文",#selector(closePin)) }
         menu.addItem(.separator())
         for mode in Mode.allCases {
@@ -376,13 +402,21 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func setMode(_ sender:NSMenuItem) {
         if let mode = Mode(rawValue:sender.title) { model.mode = mode }
     }
+    @objc func translateSelection() {
+        guard !waiting, !model.editingEngine, !model.editingShortcut else { return }
+        if capture.active { capture.stop() }
+        selection.start()
+    }
+    @objc func closeSelectionPin() { selection.closePin() }
     @objc func menuCapture() { begin(hideHome:false) }
     @objc func showEngines() { showHome(); if !model.editingShortcut { model.editingEngine = true } }
     @objc func editShortcut() { showHome(); model.showShortcut() }
+    @objc func editSelectionShortcut() { showHome(); model.showShortcut(.selection) }
     @objc func closePin() { capture.closePin() }
     @objc func forgetRegion() {
         capture.stop()
         UserDefaults.standard.removeObject(forKey:SavedRegion.key)
+        model.canRepeat = false
         makeMenu()
     }
     @objc func useApple() {
@@ -397,12 +431,17 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         makeMenu()
     }
     @objc func quit() { NSApp.terminate(nil) }
-    @objc func changedScreen() { if capture.active { capture.stop() } }
+    @objc func changedScreen() {
+        selection.stop()
+        if capture.active { capture.stop() }
+    }
     @objc func changedApp(_ event:Notification) {
+        selection.environmentChanged()
         if let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
            app.processIdentifier != getpid(), capture.active { capture.stop() }
     }
     @objc func showHome() {
+        selection.stop()
         if capture.active { capture.stop() }
         model.refresh()
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
@@ -417,9 +456,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidBecomeKey(_ notification:Notification) { model.refresh() }
     func windowDidResignKey(_ notification:Notification) { model.practiceView?.original.hide() }
     func windowWillClose(_ notification:Notification) {
-        if notification.object as? NSWindow === window { NSApp.setActivationPolicy(.accessory) }
+        if notification.object as? NSWindow === window {
+            model.practiceView?.review.close()
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
     func begin(hideHome:Bool) {
+        selection.stop()
         if capture.active { capture.stop(); return }
         guard !waiting, !model.editingEngine, !model.editingShortcut else { return }
         waiting = true

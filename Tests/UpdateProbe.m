@@ -21,7 +21,7 @@ static void record(NSString *message) {
     if (![bundle.bundleIdentifier hasPrefix:@"local.lenslate.SparkleTest."]) exit(2);
     NSString *build = [bundle objectForInfoDictionaryKey:@"CFBundleVersion"];
     record([@"launched " stringByAppendingString:build]);
-    if ([build isEqualToString:@"7"]) { [NSApp terminate:nil]; return; }
+    if ([build isEqualToString:[NSBundle.mainBundle objectForInfoDictionaryKey:@"ProbeTarget"]]) { [NSApp terminate:nil]; return; }
     self.updater = [[SPUUpdater alloc] initWithHostBundle:bundle applicationBundle:bundle userDriver:self delegate:nil];
     NSError *error = nil;
     if (![self.updater startUpdater:&error]) { record(error.description); exit(2); }
@@ -31,7 +31,7 @@ static void record(NSString *message) {
 - (void)showUserInitiatedUpdateCheckWithCancellation:(void (^)(void))cancel { record(@"checking"); }
 - (void)showUpdateFoundWithAppcastItem:(SUAppcastItem *)item state:(SPUUserUpdateState *)state reply:(void (^)(SPUUserUpdateChoice))reply {
     record([@"found " stringByAppendingString:item.versionString]);
-    if (![item.versionString isEqualToString:@"7"]) exit(2);
+    if (![item.versionString isEqualToString:[NSBundle.mainBundle objectForInfoDictionaryKey:@"ProbeTarget"]]) exit(2);
     reply(SPUUserUpdateChoiceInstall);
 }
 - (void)showUpdateReleaseNotesWithDownloadData:(SPUDownloadData *)data {}

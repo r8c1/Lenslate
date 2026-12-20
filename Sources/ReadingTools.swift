@@ -1,9 +1,10 @@
 import AppKit
 
-// Gaps spanning the entire selection divide newspaper-style columns.
+// Split at a gutter, or first remove isolated full-width headings and captions.
 // Keep the original OCR indices for placement even when reading by column.
 extension Reading {
     var columns: [[Int]] {
+        if selectionText != nil { return [Array(segments.indices)] }
         let boxes = segments.map(\.rect)
         func divide(_ indices:[Int], depth:Int) -> [[Int]] {
             let order = indices.sorted {
@@ -20,11 +21,48 @@ extension Reading {
                 }
                 right = max(right,box.maxX)
             }
-            guard let cut = best?.cut else { return [order] }
-            let left = Array(horizontal.prefix(cut)), rightIDs = Array(horizontal.dropFirst(cut))
             func region(_ ids:[Int]) -> CGRect { ids.reduce(.null) { $0.union(boxes[$1]) } }
+            guard let cut = best?.cut else {
+                let page = region(indices)
+                let dividers = order.filter { id in
+                    let b = boxes[id]
+                    return b.width >= page.width * 0.55 && b.minX < page.midX && b.maxX > page.midX &&
+                        !order.contains { other in
+                            other != id && boxes[other].minY < b.maxY && boxes[other].maxY > b.minY
+                        }
+                }
+                guard !dividers.isEmpty, indices.count-dividers.count >= 4 else { return [order] }
+                var parts = [[Int]](), start = 0, foundColumns = false
+                func appendBody(_ end:Int) {
+                    guard start < end else { return }
+                    let body = divide(Array(order[start..<end]),depth:depth+1)
+                    if body.count > 1 { foundColumns = true }
+                    parts += body
+                }
+                let spans = Set(dividers)
+                for (i,id) in order.enumerated() where spans.contains(id) {
+                    appendBody(i)
+                    parts.append([id])
+                    start = i+1
+                }
+                appendBody(order.count)
+                return foundColumns ? parts : [order]
+            }
+            let left = Array(horizontal.prefix(cut)), rightIDs = Array(horizontal.dropFirst(cut))
             let a = region(left), b = region(rightIDs)
             guard min(a.maxY,b.maxY) > max(a.minY,b.minY) else { return [order] }
+            // Repeated, aligned rows of short cells are more likely a table.
+            if indices.count >= 6 && indices.allSatisfy({ segments[$0].lines.count == 1 && segments[$0].text.count <= 24 }) {
+                var rows = [[Int]]()
+                for id in order {
+                    if let first = rows.last?.first, abs(boxes[id].midY-boxes[first].midY) < boxes[id].height * 0.3 {
+                        rows[rows.count-1].append(id)
+                    } else { rows.append([id]) }
+                }
+                if rows.count >= 3, let n = rows.first?.count, n >= 2, rows.allSatisfy({ $0.count == n }) {
+                    return [rows.flatMap { row in row.sorted { boxes[$0].minX < boxes[$1].minX } }]
+                }
+            }
             return divide(left,depth:depth+1) + divide(rightIDs,depth:depth+1)
         }
         return divide(Array(segments.indices),depth:0)
@@ -37,7 +75,8 @@ enum CopyKind: String, CaseIterable {
 
 extension Typesetter {
     func text(for kind:CopyKind) -> String {
-        reading.columns.flatMap { $0 }.compactMap { id -> String? in
+        if kind == .source, let value = reading.selectionText { return value }
+        return reading.columns.flatMap { $0 }.compactMap { id -> String? in
             let source = reading.segments[id].text
             switch kind {
             case .source: return source
@@ -147,8 +186,12 @@ final class ResultBar: NSView {
     var onPin: (() -> Void)?
     var onMode: (() -> Void)?
     var onClose: (() -> Void)?
+    var onReview: (() -> Void)?
+    private let detail = NSButton()
+    var hasDetails: Bool { !detail.isHidden }
     var pinned = false
     var feedback: Task<Void,Never>?
+    private var partial = false
     private var buttons = [NSButton]()
     init(pinned:Bool) {
         self.pinned = pinned
@@ -177,13 +220,37 @@ final class ResultBar: NSView {
             x += width
         }
         add("复制原文",74,"复制选区原文  ⇧⌘C")
-        add("复制译文",74,"复制全部译文  ⌘C")
+        add("复制译文",74,"复制已有译文  ⌘C")
         add("复制双语",74,"逐段复制原文和译文  ⌥⌘C")
         add("切换",67,"切换双语和仅译文  Tab",symbol:"arrow.left.arrow.right")
         add(pinned ? "已固定" : "固定",76,pinned ? "按住画面拖动，点关闭或按 Esc 退出" : "固定结果到浮窗  P",
             symbol:pinned ? "pin.fill" : "pin")
         buttons.last?.isEnabled = !pinned
         add("",35,"关闭  Esc",symbol:"xmark")
+        detail.frame = CGRect(x:8,y:37,width:Self.size.width-16,height:28)
+        detail.target = self
+        detail.action = #selector(review)
+        detail.isBordered = false
+        detail.font = .systemFont(ofSize:12,weight:.medium)
+        detail.contentTintColor = .systemMint
+        detail.isHidden = true
+        addSubview(detail)
+    }
+    @objc private func review() { onReview?() }
+    func update(_ report:ReadingReport) {
+        detail.isHidden = report.issues.isEmpty
+        detail.title = report.summary + "    查看详情 ›"
+        detail.toolTip = "查看未显示的段落、原文和重试选项  D"
+        setFrameSize(CGSize(width:Self.size.width,height:Self.size.height + (hasDetails ? 30 : 0)))
+        buttons[1].isEnabled = report.translated > 0
+        partial = report.translated < report.total
+        resetTitles()
+        for (index,key) in ["⇧⌘C","⌘C","⌥⌘C"].enumerated() {
+            let title = "复制"+CopyKind.allCases[index].rawValue+"  "+key
+            let help = title + (hasDetails ? "\n"+report.copyScope : "")
+            buttons[index].toolTip = help
+            buttons[index].setAccessibilityLabel(help)
+        }
     }
     required init?(coder:NSCoder) { fatalError() }
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
@@ -195,14 +262,18 @@ final class ResultBar: NSView {
         default: onClose?()
         }
     }
+    private func resetTitles() {
+        for (i,k) in CopyKind.allCases.enumerated() { buttons[i].title = "复制"+k.rawValue }
+        if partial { buttons[1].title = "部分译文" }
+    }
     func copySelection(_ kind:CopyKind) {
         feedback?.cancel()
-        for (i,k) in CopyKind.allCases.enumerated() { buttons[i].title = "复制"+k.rawValue }
+        resetTitles()
         let b = buttons[CopyKind.allCases.firstIndex(of:kind)!]
-        b.title = onCopy?(kind) == true ? "已复制" : "复制失败"
-        feedback = Task { @MainActor [weak b] in
+        b.title = onCopy?(kind) == true ? (partial && kind == .target ? "已复制部分" : "已复制") : "复制失败"
+        feedback = Task { @MainActor [weak self] in
             try? await Task.sleep(for:.seconds(1))
-            if !Task.isCancelled { b?.title = "复制"+kind.rawValue }
+            if !Task.isCancelled { self?.resetTitles() }
         }
     }
 }

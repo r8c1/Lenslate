@@ -71,9 +71,21 @@ final class PracticeView: NSView {
     var start: CGPoint?
     var rect = CGRect.zero
     var chosen = IndexSet() { didSet { pageLayout = PageLayout(); needsDisplay = true } }
-    var mode: Mode = .bilingual { didSet { if oldValue != mode { original.hide() }; needsDisplay = true } }
+    var mode: Mode = .bilingual {
+        didSet {
+            if oldValue != mode {
+                original.hide()
+                needsDisplay = true
+                Task { @MainActor [weak self] in self?.updateReport() }
+            }
+        }
+    }
     var peek = false { didSet { if peek { original.hide() }; needsDisplay = true } }
     let original = OriginalPreview()
+    let review = ReadingReview()
+    var onReport: ((ReadingReport?) -> Void)?
+    private var finished = false
+    private var timing = ""
     private var tracking: NSTrackingArea?
     private var hits = [Paint]()
     var onPin: (() -> Void)?
@@ -119,7 +131,7 @@ final class PracticeView: NSView {
         tracking = area
     }
     override func mouseMoved(with event:NSEvent) {
-        guard !peek, let result = readingResult else { original.hide(); return }
+        guard !peek, !review.visible, let result = readingResult else { original.hide(); return }
         let point = convert(event.locationInWindow,from:nil)
         original.show(OriginalPreview.hit(at:point,paints:hits,reading:result.reading),at:point,in:self)
     }
@@ -138,10 +150,37 @@ final class PracticeView: NSView {
         return Typesetter(reading:page,translations:translations)
     }
     func copyReading(_ kind:CopyKind) {
-        if readingResult?.copy(kind) == true { onStatus?("已复制"+kind.rawValue) }
+        guard let result = readingResult, result.copy(kind) else { return }
+        let report = ReadingReport(result,paints:hits)
+        let limited = kind == .target && report.translated < report.total
+        onStatus?(limited ? "已复制 \(report.translated)/\(report.total) 段译文" : "已复制"+kind.rawValue)
+    }
+    func openReview() {
+        guard finished, let result = liveResult else { return }
+        original.hide()
+        review.route = { [weak self] in self?.route }
+        review.onUpdate = { [weak self] next in
+            self?.liveResult = next
+            self?.timing = ""
+            self?.updateReport()
+        }
+        review.open(in:self,result:result,paints:hits)
+    }
+    private func updateReport() {
+        guard finished, let result = liveResult else { return }
+        hits = pageLayout.update(result,mode:mode)
+        let report = ReadingReport(result,paints:hits)
+        let name = route.engine == .apple ? "本机实译" : route.engine.rawValue
+        onReport?(report)
+        onStatus?(name+" · "+report.summary+(report.issues.isEmpty ? timing : ""))
+        review.refresh(result,paints:hits)
+        needsDisplay = true
     }
     func resetReading() {
         original.hide()
+        review.close()
+        finished = false
+        timing = ""
         hits = []
         trial?.cancel()
         trial = nil; liveResult = nil; pageLayout = PageLayout()
@@ -177,28 +216,33 @@ final class PracticeView: NSView {
                 let input = Reading(size:page.size,segments:chosen,otherText:protected,pixels:page.pixels)
                 self.onStatus?("正在翻译…")
                 var firstMS: Int?
-                let result = try await Translator.run(input,route:route,previewAvailable:previewAvailable, onProgress:{ values in
-                    guard !Task.isCancelled else { return }
-                    if firstMS == nil {
-                        firstMS = Int((ProcessInfo.processInfo.systemUptime-started)*1000)
-                        if route.engine != .apple {
-                            self.onStatus?("已显示初译，等待\(route.engine.rawValue) 完成…")
+                let progress = TranslationProgress()
+                var failure:Error?
+                do {
+                    _ = try await Translator.run(input,route:route,previewAvailable:previewAvailable,
+                                                 progress:progress,onProgress:{ _ in
+                        guard !Task.isCancelled else { return }
+                        if firstMS == nil {
+                            firstMS = Int((ProcessInfo.processInfo.systemUptime-started)*1000)
+                            if !progress.draftIDs.isEmpty {
+                                self.onStatus?("已显示初译，等待\(route.engine.rawValue) 完成…")
+                            }
                         }
-                    }
-                    self.liveResult = Typesetter(reading:input,translations:values)
-                    self.needsDisplay = true
-                })
+                        self.liveResult = progress.result(input,route:route)
+                        self.needsDisplay = true
+                    })
+                } catch { failure = error }
                 try Task.checkCancellation()
-                let count = self.liveResult.map { self.pageLayout.update($0,mode:self.mode).count } ?? 0
+                let result = progress.result(input,route:route,error:failure)
+                self.liveResult = result
+                _ = self.pageLayout.update(result,mode:self.mode)
                 let total = Int((ProcessInfo.processInfo.systemUptime-started)*1000)
-                let timing = firstMS.map { " · 首批 \($0) ms · 完成 \(total) ms" } ?? ""
-                let name = route.engine == .apple ? "本机实译" : route.engine.rawValue
-                self.onStatus?(count > 0 ? "\(name) · 显示 \(count)/\(result.count) 段" + timing : "空间不足，请尝试仅译文")
-                self.needsDisplay = true
+                self.timing = firstMS.map { " · 首批 \($0) ms · 完成 \(total) ms" } ?? ""
+                self.finished = true
+                self.updateReport()
             } catch {
                 guard !Task.isCancelled else { return }
-                let prefix = self?.liveResult == nil ? "" : "已保留可用译文。"
-                self?.onStatus?(prefix+Translator.message(error))
+                self?.onStatus?(Translator.message(error))
             }
         }
     }
@@ -229,6 +273,7 @@ final class PracticeView: NSView {
     }
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
+        case 2: if !event.isARepeat { openReview() }
         case 35: if !event.isARepeat { onPin?() }
         case 48: if !event.isARepeat { onToggle?() }
         case 49: peek = true
@@ -281,6 +326,7 @@ struct PracticeSheet: NSViewRepresentable {
         v.onPin = { [weak app] in app?.pinPractice?() }
         v.onToggle = { [weak app] in app?.flip() }
         v.onChange = { [weak app] b in app?.practicing = b }
+        v.onReport = { [weak app] report in app?.practiceReport = report }
         v.onStatus = { [weak app] s in app?.practiceStatus = s }
         return v
     }

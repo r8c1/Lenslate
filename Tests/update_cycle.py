@@ -39,6 +39,8 @@ def build(host, metadata, binary, sdk):
 
 def run(tmp, sdk, server):
     info = plistlib.loads(Path('Resources/Info.plist').read_bytes())
+    target = info['CFBundleVersion']
+    previous = str(int(target) - 1)
     test_id = 'local.lenslate.SparkleTest.' + uuid.uuid4().hex
     prefix = 'http://127.0.0.1:' + str(server.server_port) + '/'
     key, public = subprocess.check_output([
@@ -47,7 +49,7 @@ def run(tmp, sdk, server):
         'print(k.rawRepresentation.base64EncodedString()); '
         'print(k.publicKey.rawRepresentation.base64EncodedString())'
     ]).splitlines()
-    info.update(CFBundleIdentifier=test_id, CFBundleName='LenslateProbe', CFBundleDisplayName='LenslateProbe',
+    info.update(ProbeTarget=target, CFBundleIdentifier=test_id, CFBundleName='LenslateProbe', CFBundleDisplayName='LenslateProbe',
                 CFBundleExecutable='Probe', SUPublicEDKey=public.decode(), SUFeedURL=prefix + 'appcast.xml',
                 SUEnableAutomaticChecks=False, LSUIElement=True,
                 NSAppTransportSecurity={'NSAllowsLocalNetworking': True})
@@ -57,8 +59,8 @@ def run(tmp, sdk, server):
            '-Wl,-rpath,@executable_path/../Frameworks', 'Tests/UpdateProbe.m', '-o', binary)
     host = tmp / 'installed/LenslateProbe.app'
     image = tmp / 'source/LenslateProbe.app'
-    build(host, dict(info, CFBundleVersion='6', CFBundleShortVersionString='0.4.2'), binary, sdk)
-    build(image, dict(info, CFBundleVersion='7', CFBundleShortVersionString='0.4.3'), binary, sdk)
+    build(host, dict(info, CFBundleVersion=previous, CFBundleShortVersionString='0.4.4'), binary, sdk)
+    build(image, info, binary, sdk)
     archive = tmp / 'web/Probe.dmg'
     invoke('hdiutil', 'create', '-quiet', '-format', 'UDZO', '-volname', 'LenslateProbe',
            '-srcfolder', image.parent, archive)
@@ -117,11 +119,11 @@ def run(tmp, sdk, server):
     assert '4005' in report and 'downloading' in report and 'ready' not in report
     with archive.open('r+b') as f:
         f.write(byte)
-    report = check('launched 7')
-    assert all(word in report for word in ['launched 6','found 7','downloading','ready'])
-    assert plistlib.loads((host / 'Contents/Info.plist').read_bytes())['CFBundleVersion'] == '7'
+    report = check('launched ' + target)
+    assert all(word in report for word in ['launched ' + previous,'found ' + target,'downloading','ready'])
+    assert plistlib.loads((host / 'Contents/Info.plist').read_bytes())['CFBundleVersion'] == target
     invoke('codesign', '--verify', '--deep', '--strict', host)
-    print('Sparkle update and relaunch passed for isolated build 6 → 7.')
+    print(f'Sparkle update and relaunch passed for isolated build {previous} → {target}.')
 
 
 if __name__ == '__main__':

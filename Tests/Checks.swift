@@ -33,6 +33,8 @@ import Translation
     }
 
     @MainActor static func run() async throws {
+        try await selectionChecks()
+        try await reliabilityChecks()
         try checkBrand()
         try await engineChecks()
         try await interactionChecks()
@@ -172,6 +174,8 @@ import Translation
             }
             print("System translation passed:",translated.count)
             try await previewCheck()
+            try await visionReliability()
+            try await selectedApple()
             window.contentView = sample
             sample.livePractice = true
             var feedback = ""

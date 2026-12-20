@@ -91,22 +91,39 @@ struct TranslationPlan {
     var pending: [String] = []
     var positions: [String:[Int]] = [:]
     var sections: [Range<Int>] = []
+    private var masks = [ProtectedText]()
 
     init(_ reading: Reading) {
+        var keys = [String:String]()
+        var next = 1001
         for column in reading.columns {
             let start = pending.count
-            for i in column {
+            for i in column where !reading.verbatim.contains(i) {
                 let paragraph = reading.segments[i]
-                if let localized = InterfaceEnglish.lookup(paragraph) {
+                if reading.selectionText == nil, let localized = InterfaceEnglish.lookup(paragraph) {
                     direct[i] = localized
                 } else {
                     let text = paragraph.text
-                    if positions[text] == nil { pending.append(text) }
-                    positions[text,default:[]].append(i)
+                    let key: String
+                    if let duplicate = keys[text] {
+                        key = duplicate
+                    } else {
+                        let mask = ProtectedText(text,start:next)
+                        next += mask.count
+                        key = mask.masked
+                        keys[text] = key
+                        pending.append(key)
+                        masks.append(mask)
+                    }
+                    positions[key,default:[]].append(i)
                 }
             }
             if pending.count > start { sections.append(start..<pending.count) }
         }
+    }
+
+    func restore(_ text:String, at index:Int) -> String? {
+        masks[index].restored(text)
     }
 }
 
@@ -123,16 +140,32 @@ enum OfflineTranslation {
         return TranslationSession(installedSource:en,target:zh)
     }
 
+    // Standalone English terms can have a nontechnical default sense in
+    // the offline model. Leave sentences, screen labels and remote output alone.
+    static func technicalWord(_ selection:String?) -> String? {
+        guard let selection, selection.utf8.count <= 40 else { return nil }
+        switch selection.trimmingCharacters(in:.whitespacesAndNewlines).lowercased() {
+        case "configuration": return "配置"
+        case "repository": return "代码仓库"
+        case "dependency": return "依赖项"
+        case "cache": return "缓存"
+        case "deployment": return "部署"
+        default: return nil
+        }
+    }
+
     // A batch may complete out of order. Emit usable results immediately and reuse
     // repeated phrases within this capture, without a cross-capture text cache.
     @MainActor static func run(_ reading: Reading, using session: TranslationSession,
-                      onProgress: ([Int:String]) -> Void = { _ in }) async throws -> [Int: String] {
+                      onInvalid: ([Int]) -> Void = { _ in }, onProgress: ([Int:String]) -> Void = { _ in }) async throws -> [Int: String] {
         let plan = TranslationPlan(reading)
+        let preferred = technicalWord(reading.selectionText)
         var output = plan.direct
         if !output.isEmpty { onProgress(output) }
         let requests = plan.pending.enumerated().map {
             TranslationSession.Request(sourceText:$0.element,clientIdentifier:String($0.offset))
         }
+        var altered = false
         for start in stride(from:0,to:requests.count,by:24) {
             try Task.checkCancellation()
             let batch = Array(requests[start..<min(start+24,requests.count)])
@@ -141,11 +174,17 @@ enum OfflineTranslation {
                 guard let key = item.clientIdentifier.flatMap(Int.init), plan.pending.indices.contains(key) else { continue }
                 let result = InterfaceEnglish.finish(item.targetText)
                 guard !result.isEmpty, let ids = plan.positions[plan.pending[key]] else { continue }
-                for id in ids { output[id] = result }
+                guard let restored = plan.restore(result,at:key) else {
+                    altered = true
+                    onInvalid(ids)
+                    continue
+                }
+                for id in ids { output[id] = preferred ?? restored }
                 onProgress(output)
             }
         }
-        guard !output.isEmpty else { throw ReaderError.translation }
+        if altered { throw ReaderError.alteredLiteral }
+        guard !output.isEmpty || plan.pending.isEmpty else { throw ReaderError.translation }
         return output
     }
 }

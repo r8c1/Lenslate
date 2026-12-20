@@ -45,6 +45,9 @@ final class SelectionView: NSView {
     var pinned = false
     let original = OriginalPreview()
     private(set) var bar: ResultBar?
+    private(set) var handle: ToolbarHandle?
+    private var expanded = false
+    let review = ReadingReview()
     private var tracking: NSTrackingArea?
     var guidance = "拖动框选英文区域     ·     Esc 取消"
     var start: CGPoint?
@@ -54,7 +57,8 @@ final class SelectionView: NSView {
     var paints: [Paint] = [] { didSet { needsDisplay = true } }
     var peeking = false { didSet {
         if peeking { original.hide() }
-        bar?.isHidden = peeking && !pinned
+        bar?.isHidden = (peeking && !pinned) || (handle != nil && !expanded)
+        handle?.isHidden = peeking
         needsDisplay = true
     } }
     var activity: NSProgressIndicator?
@@ -71,7 +75,7 @@ final class SelectionView: NSView {
         tracking = next
     }
     override func mouseMoved(with event:NSEvent) {
-        guard !choosing, !peeking, let result else { original.hide(); return }
+        guard !choosing, !peeking, !review.visible, let result else { original.hide(); return }
         let at = convert(event.locationInWindow,from:nil)
         let relative = CGPoint(x:at.x-selection.minX,y:at.y-selection.minY)
         let value = OriginalPreview.hit(at:relative,paints:paints,reading:result.reading)
@@ -79,7 +83,7 @@ final class SelectionView: NSView {
     }
     override func mouseExited(with event:NSEvent) { original.hide() }
     override func viewWillMove(toWindow newWindow:NSWindow?) {
-        if newWindow == nil { original.hide() }
+        if newWindow == nil { original.hide(); review.close() }
         super.viewWillMove(toWindow:newWindow)
     }
     override func resignFirstResponder() -> Bool {
@@ -88,21 +92,81 @@ final class SelectionView: NSView {
         return super.resignFirstResponder()
     }
     func installBar() {
-        guard bar == nil else { return }
-        let strip = ResultBar(pinned:pinned)
-        let size = ResultBar.size
-        let x = max(4,min(bounds.width-size.width-4,selection.midX-size.width/2))
-        let above = selection.minY-8-size.height
-        let below = selection.maxY+8
-        let y = pinned ? 4 : (above >= 5 ? above : (below+size.height <= bounds.height-5 ? below : 6))
-        strip.setFrameOrigin(CGPoint(x:x,y:y))
+        let strip = bar ?? ResultBar(pinned:pinned)
         strip.onClose = { [weak self] in self?.onCancel?() }
         strip.onMode = { [weak self] in self?.onToggle?() }
         strip.onPin = { [weak self] in self?.onPin?() }
         strip.onCopy = { [weak self] kind in self?.result?.copy(kind) ?? false }
-        addSubview(strip)
-        strip.isHidden = peeking && !pinned
-        bar = strip
+        strip.onReview = { [weak self] in
+            guard let self, let result = self.result else { return }
+            self.original.hide()
+            self.review.open(in:self,result:result,paints:self.paints)
+        }
+        if bar == nil { addSubview(strip); bar = strip }
+        if let result {
+            strip.update(ReadingReport(result,paints:paints))
+            review.refresh(result,paints:paints)
+        }
+        let size = strip.frame.size
+        let x = max(4,min(bounds.width-size.width-4,selection.midX-size.width/2))
+        let y = max(4,min(bounds.height-size.height-4,selection.midY-size.height/2))
+        let slots = [CGPoint(x:x,y:selection.minY-size.height-8),CGPoint(x:x,y:selection.maxY+8),
+                     CGPoint(x:selection.maxX+8,y:y),CGPoint(x:selection.minX-size.width-8,y:y)]
+        if let position = pinned ? CGPoint(x:x,y:4) : slots.first(where:{
+            bounds.insetBy(dx:4,dy:4).contains(CGRect(origin:$0,size:size))
+        }) {
+            handle?.removeFromSuperview()
+            handle = nil
+            strip.setFrameOrigin(position)
+            strip.isHidden = peeking && !pinned
+            return
+        }
+        if handle == nil {
+            let button = ToolbarHandle(frame:handleFrame())
+            button.bezelStyle = .rounded
+            button.toolTip = "拖动移动，点按或按 B 展开工具栏"
+            button.toggle = { [weak self] in self?.toggleBar() }
+            button.moved = { [weak self] in self?.placeFloatingBar() }
+            addSubview(button)
+            handle = button
+            expanded = false
+        }
+        handle?.title = strip.hasDetails ? "详情" : "•••"
+        handle?.isHidden = peeking
+        strip.isHidden = !expanded || peeking
+        placeFloatingBar()
+    }
+    // Check the corners and edges against OCR, paints and non-text pixels.
+    private func handleFrame() -> CGRect {
+        let preferred = CGRect(x:bounds.width-60,y:8,width:52,height:32)
+        guard let reading = result?.reading else { return preferred }
+        let obstacles = reading.segments.map(\.rect) + reading.otherText + paints.map(\.bounds)
+        var fallback: CGRect?
+        for x in [preferred.minX,8,bounds.midX-preferred.width/2] {
+            for y in [preferred.minY,bounds.height-preferred.height-8,bounds.midY-preferred.height/2] {
+                let frame = CGRect(origin:CGPoint(x:x,y:y),size:preferred.size)
+                let box = frame.insetBy(dx:-3,dy:-3).intersection(selection)
+                if box.isNull { return frame }
+                let local = box.offsetBy(dx:-selection.minX,dy:-selection.minY)
+                if obstacles.contains(where: { $0.intersects(local) }) { continue }
+                if fallback == nil { fallback = frame }
+                if let pixels = reading.pixels, !pixels.isBlank(local,around:pixels.background(local)) { continue }
+                return frame
+            }
+        }
+        return fallback ?? preferred
+    }
+
+    private func placeFloatingBar() {
+        guard let handle, let bar else { return }
+        let top = handle.frame.minY - bar.frame.height - 4
+        bar.setFrameOrigin(CGPoint(x:max(4,min(bounds.width-bar.frame.width-4,handle.frame.midX-bar.frame.width/2)),
+                                   y:top >= 4 ? top : handle.frame.maxY+4))
+    }
+    private func toggleBar() {
+        guard handle != nil, !peeking else { return }
+        expanded.toggle()
+        bar?.isHidden = !expanded
     }
     override func mouseDown(with event: NSEvent) {
         if pinned {
@@ -150,6 +214,8 @@ final class SelectionView: NSView {
                 choosing = false
                 onSelected?(remembered)
             }
+        case 11 where !event.isARepeat: toggleBar()
+        case 2 where !event.isARepeat: if bar?.hasDetails == true { bar?.onReview?() }
         case 35 where !event.isARepeat: if bar != nil { onPin?() }
         case 48 where !event.isARepeat: original.hide(); onToggle?()
         case 49: peeking = true
@@ -248,6 +314,8 @@ final class CaptureController {
     private var pinnedPanel: NSPanel?
     var hasPin: Bool { pinnedPanel != nil }
     var onStateChange: (() -> Void)?
+    var onRead: (() -> Void)?
+    var currentRoute: (() -> TranslationRoute?)?
     var mode: Mode
     var onMode: ((Mode) -> Void)?
     var active: Bool { !panels.isEmpty }
@@ -270,6 +338,12 @@ final class CaptureController {
                 view.guidance = "拖动框选英文   ·   发送识别文字到 \(route.displayName.prefix(45))   ·   Esc 取消"
             }
             panel.contentView = view
+            view.review.route = currentRoute
+            view.review.onUpdate = { [weak self,weak view] next in
+                guard let self, let view, view === self.activeView else { return }
+                self.typesetter = next
+                self.show()
+            }
             view.onCancel = { [weak self] in self?.stop() }
             view.onToggle = { [weak self] in self?.toggle() }
             view.onPin = { [weak self] in self?.pin() }
@@ -293,12 +367,14 @@ final class CaptureController {
         job?.cancel(); job = nil; timeout?.cancel(); timeout = nil
         redraw?.cancel(); redraw = nil
         legacyHost?.removeFromSuperview(); legacyHost = nil
+        activeView?.review.close()
         for panel in panels { panel.orderOut(nil); panel.contentView = nil }
         panels.removeAll()
         activeView = nil; typesetter = nil; page = PageLayout()
     }
 
     func closePin() {
+        (pinnedPanel as? PinnedPanel)?.resultView.review.close()
         pinnedPanel?.orderOut(nil)
         pinnedPanel?.contentView = nil
         pinnedPanel = nil
@@ -314,6 +390,7 @@ final class CaptureController {
     func presentPin(result:Typesetter,image:NSImage,target:CGRect,screen:NSScreen,mode:Mode) {
         if hasPin { closePin() }
         let panel = PinnedPanel(result:result,image:image,target:target,screen:screen,mode:mode)
+        panel.resultView.review.route = currentRoute
         panel.resultView.onCancel = { [weak self] in self?.closePin() }
         pinnedPanel = panel
         stop()
@@ -334,11 +411,20 @@ final class CaptureController {
         timeout = Task { [weak self] in
             // Vision can take over a minute to prepare its model on first use.
             try? await Task.sleep(for: .seconds(120))
-            guard !Task.isCancelled, self?.current == id else { return }
-            self?.job?.cancel()
-            self?.redraw?.cancel()
-            self?.current = UUID()
-            self?.fail("处理超时，请缩小选区再试。")
+            guard let self, !Task.isCancelled, self.current == id else { return }
+            self.current = UUID()
+            self.job?.cancel()
+            self.redraw?.cancel()
+            self.legacyHost?.removeFromSuperview()
+            self.legacyHost = nil
+            guard self.typesetter != nil else {
+                self.fail("处理超时，请缩小选区再试。")
+                return
+            }
+            self.typesetter?.markUnfinished("处理超时，可单独重试本段。")
+            self.activeView?.progress(false)
+            self.activeView?.message = nil
+            self.show()
         }
         job = Task { [weak self] in
             do {
@@ -349,6 +435,7 @@ final class CaptureController {
                 view.progress(true)
                 let reading = try await OCR.readInteractive(image, size:area.rect.size)
                 guard self.current == id else { return }
+                self.typesetter = Typesetter(reading:reading,translations:[:],routeID:route.id)
                 if #unavailable(macOS 26), route.engine == .apple {
                     let host = NSHostingView(rootView: SessionHost { [weak self] session in
                         await self?.translate(reading, route:route, session:session, id:id)
@@ -366,12 +453,14 @@ final class CaptureController {
 
     private func translate(_ reading: Reading, route:TranslationRoute, session:TranslationSession? = nil,
                            previewAvailable:Bool = false, id: UUID) async {
+        let progress = TranslationProgress()
+        var failure: Error?
         do {
             if route.engine != .apple { activeView?.message = "正在用 \(route.engine.rawValue) 翻译…" }
-            let translations = try await Translator.run(reading, route:route, apple:session,
-                                                         previewAvailable:previewAvailable, onProgress:{ [weak self] values in
+            _ = try await Translator.run(reading, route:route, apple:session,previewAvailable:previewAvailable,
+                                         progress:progress,onProgress:{ [weak self] _ in
                 guard let self, self.current == id else { return }
-                self.typesetter = Typesetter(reading: reading, translations: values)
+                self.typesetter = progress.result(reading,route:route)
                 if self.activeView?.paints.isEmpty == true {
                     self.show(partial: true)
                 } else if self.redraw == nil {
@@ -383,31 +472,22 @@ final class CaptureController {
                     }
                 }
             })
-            guard current == id else { return }
-            redraw?.cancel(); redraw = nil
-            typesetter = Typesetter(reading: reading,translations: translations)
-            timeout?.cancel(); timeout = nil
-            activeView?.progress(false)
-            activeView?.message = nil
-            show()
-        } catch {
-            guard current == id else { return }
-            redraw?.cancel(); redraw = nil
-            if let typesetter, !typesetter.translations.isEmpty {
-                timeout?.cancel()
-                activeView?.progress(false)
-                show()
-                activeView?.message = "已保留可用译文。"+Translator.message(error)
-            } else { fail(Translator.message(error)) }
-        }
+        } catch { failure = error }
+        guard current == id else { return }
+        redraw?.cancel(); redraw = nil
+        timeout?.cancel(); timeout = nil
+        activeView?.progress(false)
+        activeView?.message = nil
+        typesetter = progress.result(reading,route:route,error:failure)
+        show()
     }
     private func show(partial: Bool = false) {
         guard let typesetter, let activeView else { return }
         activeView.result = typesetter
         activeView.paints = page.update(typesetter,mode:mode)
         if !partial {
+            if activeView.bar == nil && !typesetter.translations.isEmpty { onRead?() }
             activeView.installBar()
-            if activeView.paints.isEmpty { activeView.message = "原位空间不足，可以复制译文或按 Esc 退出。" }
         }
     }
     private func toggle() {
@@ -439,7 +519,11 @@ final class PinnedPanel: NSPanel {
         self.mode = mode
         let box = screen.visibleFrame.insetBy(dx:6,dy:6)
         let page = result.reading.size
-        let logical = CGSize(width:max(ResultBar.size.width+12,page.width),height:page.height+46)
+        var initial = PageLayout()
+        let paints = initial.update(result,mode:mode)
+        let extra: CGFloat = ReadingReport(result,paints:paints).issues.isEmpty ? 0 : 30
+        layout = initial
+        let logical = CGSize(width:max(ResultBar.size.width+12,page.width),height:page.height+46+extra)
         let scale = min(1,box.width/logical.width,box.height/logical.height)
         let size = CGSize(width:logical.width*scale,height:logical.height*scale)
         let x = max(box.minX,min(box.maxX-size.width,target.midX-size.width/2))
@@ -462,12 +546,29 @@ final class PinnedPanel: NSPanel {
         view.snapshot = image
         view.result = result
         view.choosing = false
-        view.selection = CGRect(x:(logical.width-page.width)/2,y:46,width:page.width,height:page.height)
-        view.paints = layout.update(result,mode:mode)
+        view.selection = CGRect(x:(logical.width-page.width)/2,y:46+extra,width:page.width,height:page.height)
         view.onToggle = { [weak self] in
-            guard let self else { return }
+            guard let self, let current = self.resultView.result else { return }
             self.mode = self.mode.next
-            self.resultView.paints = self.layout.update(result,mode:self.mode)
+            self.render(current)
+        }
+        view.review.onUpdate = { [weak self] in self?.render($0) }
+        render(result)
+    }
+    private func render(_ result:Typesetter) {
+        let view = resultView
+        view.result = result
+        view.paints = layout.update(result,mode:mode)
+        let top: CGFloat = ReadingReport(result,paints:view.paints).issues.isEmpty ? 46 : 76
+        if top != view.selection.minY {
+            let logical = CGSize(width:view.bounds.width,height:view.selection.height+top)
+            let visible = (screen?.visibleFrame ?? frame).insetBy(dx:6,dy:6)
+            let scale = min(1,visible.width/logical.width,visible.height/logical.height)
+            let size = CGSize(width:logical.width*scale,height:logical.height*scale)
+            setFrame(CGRect(x:min(frame.minX,visible.maxX-size.width),y:min(frame.minY,visible.maxY-size.height),
+                            width:size.width,height:size.height),display:false)
+            view.bounds = CGRect(origin:.zero,size:logical)
+            view.selection.origin.y = top
         }
         view.installBar()
     }
