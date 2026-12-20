@@ -5,21 +5,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>译镜</title>
         <sparkle:bundleIdentifier>local.zero.InPlaceTranslate</sparkle:bundleIdentifier>
         <item>
-            <title>0.5.1</title>
-            <pubDate>Sun, 20 Dec 2026 16:59:02 +0800</pubDate>
-            <sparkle:version>10</sparkle:version>
-            <sparkle:shortVersionString>0.5.1</sparkle:shortVersionString>
+            <title>0.5.2</title>
+            <pubDate>Sun, 20 Dec 2026 17:34:02 +0800</pubDate>
+            <sparkle:version>11</sparkle:version>
+            <sparkle:shortVersionString>0.5.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[- 从系统设置返回或唤醒 Mac 后，重新检查辅助功能和录屏授权，并重试之前被占用的快捷键。
-- 划词在确认发送前和分批翻译时再次检查授权与前台应用。权限失效时清除待发文字，提示重新授权。
-- 切换桌面、重新接入显示器或快速重选时，清理旧框选并把固定译文保留在可见区域。
-- 改善短表格的阅读与复制顺序，修正部分文件类型、设置项和软件部署术语的译法。
+            <description sparkle:format="markdown"><![CDATA[- 修复划词翻译浮窗无法拖动的问题。按住顶部「划词翻译」标题或旁边的空白处即可移动，固定后也能拖动。
+- 手动移动后，译文刷新、展开或收起时，浮窗会尽量留在原位。靠近屏幕边缘时会自动调整，保持内容可见。
 ]]></description>
-            <enclosure url="https://github.com/r8c1/Lenslate/releases/download/v0.5.1/Lenslate-0.5.1-arm64.dmg" length="5898454" type="application/octet-stream" sparkle:edSignature="6TKd/Fzi8JQOleOjdTcv84fJ9QO67zEql/MctKkPmvDRkBV2NYIPkThu1ZAfT3OrgIhSNSbeQtlgeWxm+0GNBg=="></enclosure>
+            <enclosure url="https://github.com/r8c1/Lenslate/releases/download/v0.5.2/Lenslate-0.5.2-arm64.dmg" length="5903223" type="application/octet-stream" sparkle:edSignature="Jt5w2QQWKpjnKUsPK4aoq4JZ83GsrkGaODbgHcHEealLlq3zxabERhLqqun6tHy5Whc2EtoLVGL5kfVSXE0gAg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: TpvTNJy9tC5n4oiAkvjDd0YceqPlY83Gu0w90wdyCPtTj9S5ey72pJMMikvAJs/q89+FlrFkZQ0xJLbshv+9DQ==
-length: 1782
+edSignature: 8Ywr6tozbcJjpH1zE48BZrLeCDv4wtGcPURoG+o0nc1qLMoXXMsRLP/KxQAo4lhjk6xMujgeD5nsevxlPg5BAg==
+length: 1582
 -->

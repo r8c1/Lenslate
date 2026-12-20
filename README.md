@@ -5,8 +5,8 @@
 <h1 align="center">译镜 · Lenslate</h1>
 
 <p align="center">选中英文读译文，或框选 Mac 画面原位阅读中文。</p>
-<p align="center">macOS 15+ · Swift · 英语 → 简体中文 · v0.5.1</p>
-<p align="center"><a href="https://r8c1.github.io/Lenslate/">官网与交互演示</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.5.1/Lenslate-0.5.1-arm64.dmg">下载 DMG</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.5.1/Lenslate-0.5.1-arm64.pkg">下载 PKG</a> · <a href="https://github.com/r8c1/Lenslate/releases/tag/v0.5.1">发行说明与校验值</a></p>
+<p align="center">macOS 15+ · Swift · 英语 → 简体中文 · v0.5.2</p>
+<p align="center"><a href="https://r8c1.github.io/Lenslate/">官网与交互演示</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.5.2/Lenslate-0.5.2-arm64.dmg">下载 DMG</a> · <a href="https://github.com/r8c1/Lenslate/releases/download/v0.5.2/Lenslate-0.5.2-arm64.pkg">下载 PKG</a> · <a href="https://github.com/r8c1/Lenslate/releases/tag/v0.5.2">发行说明与校验值</a></p>
 
 ![双栏网页的固定双语效果，使用内置示例和预置译文](docs/bilingual.png)
 
