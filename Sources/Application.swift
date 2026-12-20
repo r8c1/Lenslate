@@ -128,7 +128,7 @@ struct HomeView: View {
             HStack(spacing:10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width:40,height:40)
                 Text("译镜").font(.system(size:22,weight:.bold))
-                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.5.1"))
+                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.5.2"))
                     .font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing:8) {

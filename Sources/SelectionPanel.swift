@@ -1,6 +1,21 @@
 import SwiftUI
 import Translation
 
+// NSHostingView consumes clicks on the SwiftUI header before AppKit can
+// treat them as window-background drags. Keep the buttons outside this view.
+struct SelectionDragArea: NSViewRepresentable {
+    final class DragView: NSView {
+        override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds,cursor:.openHand) }
+        override func mouseDown(with event:NSEvent) {
+            window?.performDrag(with:event)
+        }
+    }
+
+    func makeNSView(context:Context) -> DragView { DragView() }
+    func updateNSView(_ view:DragView,context:Context) {}
+}
+
 struct SelectionContent: View {
     @ObservedObject var card: SelectionCard
 
@@ -13,11 +28,18 @@ struct SelectionContent: View {
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
             HStack(spacing:8) {
-                Image(systemName:"text.cursor").foregroundStyle(teal)
-                Text("划词翻译").font(.system(size:13,weight:.semibold))
-                Text(card.engine.rawValue).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                    .help(card.destination)
-                Spacer()
+                HStack(spacing:8) {
+                    Image(systemName:"text.cursor").foregroundStyle(teal)
+                    Text("划词翻译").font(.system(size:13,weight:.semibold))
+                    Text(card.engine.rawValue).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
+                    Spacer(minLength:0)
+                }
+                .frame(minHeight:20)
+                .overlay {
+                    SelectionDragArea()
+                        .padding(EdgeInsets(top:-14,leading:-17,bottom:-10,trailing:0))
+                        .help("拖动标题栏移动浮窗\n" + card.destination)
+                }
                 if card.canCopy {
                     Button { card.command?(.pin) } label: {
                         Image(systemName:card.pinned ? "pin.fill" : "pin")
@@ -135,11 +157,12 @@ struct SelectionContent: View {
     }
 }
 
-@MainActor final class SelectionPanel: NSPanel {
+@MainActor final class SelectionPanel: NSPanel, NSWindowDelegate {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     let card: SelectionCard
     private var sessionHost: NSView?
+    private var userMoved = false
     weak var otherPanel: SelectionPanel?
 
     init(card:SelectionCard) {
@@ -151,7 +174,7 @@ struct SelectionContent: View {
         collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
-        isMovableByWindowBackground = true
+        delegate = self
         isOpaque = false
         hasShadow = true
         backgroundColor = .clear
@@ -163,6 +186,10 @@ struct SelectionContent: View {
         host.layer?.masksToBounds = true
         contentView = host
     }
+
+    // Let AppKit place the window during a drag. Subsequent translations and
+    // size changes should keep the title where the user left it.
+    func windowWillMove(_ notification:Notification) { userMoved = true }
 
     func resize() {
         guard let anchor = card.anchor else { return }
@@ -179,7 +206,7 @@ struct SelectionContent: View {
         }
         let size = CGSize(width:card.expanded ? 528 : 400,height:height)
         var next = anchor.frame(size:size,avoiding:otherPanel?.frame)
-        if card.pinned, let screen = screen ?? NSScreen.main {
+        if card.pinned || userMoved, let screen = screen ?? NSScreen.main {
             let safe = screen.visibleFrame.insetBy(dx:8,dy:8)
             next.size = CGSize(width:min(size.width,safe.width),height:min(size.height,safe.height))
             next.origin = CGPoint(x:max(safe.minX,min(frame.minX,safe.maxX-next.width)),

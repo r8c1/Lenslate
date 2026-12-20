@@ -70,6 +70,7 @@ extension Checks {
                 if b?.minX == -1450 { assert(anchor.rect.minY == 1002 && box.maxY < anchor.rect.minY) }
             }
         }
+        checkSelectionMovement()
         let card = SelectionController(visible:false)
         var permits = false, snapshots = 0
         var pid:pid_t = 123456
@@ -245,6 +246,46 @@ extension Checks {
         assert(card.current == nil)
         try await rapidSelections(card)
         print("Selection checks passed: permissions, protection, shortcuts, geometry, confirmation, 3 mock routes, copy, pin, 20 cancellations")
+    }
+
+    @MainActor private static func checkSelectionMovement() {
+        guard let screen = NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        let mouse = CGPoint(x:visible.midX,y:visible.midY)
+        let card = SelectionCard(pid:123456,route:.apple,mouse:mouse)
+        let anchor = SelectionAnchor(bounds:nil,mouse:mouse,primaryTop:visible.maxY,screens:[visible])
+        card.anchor = anchor
+        card.result = Typesetter(reading:Reading(selectedText:"First.\nSecond."),translations:[:])
+        card.phase = .confirm
+        let panel = SelectionPanel(card:card)
+        defer { panel.dismiss() }
+        panel.resize()
+        let host = panel.contentView!
+        func draggable(_ x:CGFloat,_ fromTop:CGFloat) -> Bool {
+            host.layoutSubtreeIfNeeded()
+            return host.hitTest(CGPoint(x:x,y:host.frame.maxY-fromTop)) is SelectionDragArea.DragView
+        }
+        assert(draggable(60,24) && draggable(230,8))
+        assert(!draggable(60,85) && !draggable(host.frame.width-27,24))
+        card.phase = .translating
+        panel.resize()
+        let automatic = anchor.frame(size:panel.frame.size)
+        assert(abs(panel.frame.minX-automatic.minX) < 1 && abs(panel.frame.minY-automatic.minY) < 1,
+               "Before a drag expected \(automatic), got \(panel.frame)")
+        let top = CGPoint(x:visible.minX+16,y:visible.maxY-18)
+        NotificationCenter.default.post(name:NSWindow.willMoveNotification,object:panel)
+        panel.setFrameTopLeftPoint(top)
+        card.phase = .finished
+        for expanded in [false,true,false] {
+            card.expanded = expanded
+            panel.resize()
+            assert(panel.frame.minX == top.x && panel.frame.maxY == top.y)
+            assert(draggable(48,24) && !draggable(host.frame.width-53,24))
+        }
+        card.pinned = true
+        panel.resize()
+        assert(draggable(215,24) && !draggable(host.frame.width-27,24))
+        assert(panel.frame.minX == top.x && panel.frame.maxY == top.y)
     }
 
     @MainActor static func selectedApple() async throws {
