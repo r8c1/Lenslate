@@ -4,10 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 kind="${1:-all}"
 case "$kind" in all|pkg|dmg) ;; *) echo "用法: ./package.sh [all|dmg|pkg]" >&2; exit 2;; esac
+distribution() { /usr/bin/python3 -B Tools/distribution.py "$@"; }
+distribution preflight "$kind"
+profile="${LENSLATE_DISTRIBUTION:-local}"
 app="${LENSLATE_BUILD_DIR:-$PWD/dist}/译镜.app"
 info="$app/Contents/Info.plist"
 [[ -f "$info" ]] || { echo "请先执行 ./build.sh 生成译镜。" >&2; exit 1; }
-codesign --verify --deep --strict "$app"
+distribution app "$app"
 version="$(plutil -extract CFBundleShortVersionString raw "$info")"
 minimum="$(plutil -extract LSMinimumSystemVersion raw "$info")"
 bundle="$(plutil -extract CFBundleIdentifier raw "$info")"
@@ -87,7 +90,7 @@ XML
 <body><h2>欢迎安装译镜</h2>
 <p>在 PDF、网页、图片和软件界面里框选英文，直接在原处阅读中文。</p>
 <p>安装器会将译镜 $version 安装到「应用程序」文件夹。请先从菜单栏退出正在运行的旧版译镜。</p>
-<p>首次使用可直接在首页练习。翻译其他应用时，译镜会请你允许录屏。</p>
+<p>首页练习无需授权。跨应用划词需允许辅助功能，框选需允许录屏，两项可独立使用。</p>
 <p>适用于 macOS $minimum 及以上版本 · $arch</p></body></html>
 HTML
     cat > "$work/pages/finish.html" <<'HTML'
@@ -95,10 +98,15 @@ HTML
 <style>body{font:14px -apple-system,sans-serif;line-height:1.6}h2{font-size:21px}</style></head>
 <body><h2>译镜已安装</h2>
 <p>从「应用程序」打开译镜，拖选首页示例中的英文即可试译。</p>
-<p>在其他应用中，默认按 <b>Option + Shift + T</b> 框选英文。按 Tab 切换双语，按住空格查看原文，按 Esc 退出。</p>
+<p>在其他应用中选中英文，默认按 <b>Option + D</b> 划词翻译。若快捷键冲突，可在首页更改。</p>
+<p>默认按 <b>Option + Shift + T</b> 框选英文。按 Tab 切换双语，按住空格查看原文，按 Esc 退出。</p>
 <p>关闭主窗口后，点击菜单栏中的放大镜图标即可重新打开译镜。</p></body></html>
 HTML
-    productbuild --distribution "$work/Distribution.xml" --package-path "$work" --resources "$work/pages" \
+    product=(productbuild)
+    if [[ "$profile" == developer-id ]]; then
+        product+=(--sign "$INSTALLER_IDENTITY" --timestamp)
+    fi
+    "${product[@]}" --distribution "$work/Distribution.xml" --package-path "$work" --resources "$work/pages" \
         "$work/$name.pkg"
     pkgutil --expand-full "$work/$name.pkg" "$work/unpacked"
     verify_copy "$work/unpacked/Lenslate.pkg/Payload/译镜.app"
@@ -115,6 +123,9 @@ if [[ "$kind" != pkg ]]; then
     swift -module-cache-path .build/cache Tools/Installer/Backdrop.swift "$work"
     /usr/bin/python3 -m dmgbuild -s Tools/Installer/dmg.py \
         -D "app=$app" -D "backdrop=$work/install.png" "译镜" "$work/$name.dmg"
+    if [[ "$profile" == developer-id ]]; then
+        codesign --force --timestamp --sign "$SIGNING_IDENTITY" --identifier "$bundle.dmg" "$work/$name.dmg"
+    fi
     hdiutil verify -quiet "$work/$name.dmg"
     mkdir "$work/volume"
     hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$work/volume" "$work/$name.dmg"
@@ -134,6 +145,15 @@ PY
     verify_copy "$work/copied/译镜.app"
     hdiutil detach -quiet "$work/volume"
     mounted=false
+fi
+
+# Validate both payloads first. Only publish final stapled bytes to dist.
+if [[ "$profile" == developer-id ]]; then
+    for ext in dmg pkg; do
+        if [[ -f "$work/$name.$ext" ]]; then
+            distribution finalize "$work/$name.$ext"
+        fi
+    done
 fi
 
 for ext in dmg pkg; do

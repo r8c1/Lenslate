@@ -64,6 +64,7 @@ enum SelectionCommand {
     var fetch: (pid_t) async throws -> SelectedText = { try await SelectionReader.frontSelection(pid:$0) }
     var transport: TranslationAPI.Transport = TranslationAPI.send
     var languagesReady: () -> Bool = { false }
+    var onAccessChange: ((Bool) -> Void)?
     var onCapture: (() -> Void)?
     var onHome: (() -> Void)?
     var onPinChanged: (() -> Void)?
@@ -76,6 +77,16 @@ enum SelectionCommand {
 
     init(visible:Bool = true) { self.visible = visible }
 
+    private func checkAccess(_ card:SelectionCard) -> Bool {
+        let allowed = trusted()
+        onAccessChange?(allowed)
+        if !allowed {
+            card.result = nil
+            finish(card,.problem(.permission))
+        }
+        return allowed
+    }
+
     func start() {
         stop()
         let card = SelectionCard(pid:frontmost() ?? 0,route:route(),mouse:NSEvent.mouseLocation)
@@ -83,7 +94,7 @@ enum SelectionCommand {
         card.command = { [weak self,weak card] command in
             if let card { self?.perform(command,for:card) }
         }
-        guard trusted() else { finish(card,.problem(.permission)); return }
+        guard checkAccess(card) else { return }
         guard card.pid > 0, card.pid != getpid() else { finish(card,.problem(.unsupported)); return }
         armTimeout(card,seconds:5)
         work = Task { [weak self] in
@@ -92,7 +103,7 @@ enum SelectionCommand {
                 let selection = try await self.fetch(card.pid)
                 guard self.current === card, !Task.isCancelled else { return }
                 guard self.frontmost() == card.pid else { throw SelectionFailure.changed }
-                guard self.trusted() else { throw SelectionFailure.permission }
+                guard self.checkAccess(card) else { return }
                 guard !selection.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
                     throw SelectionFailure.empty
                 }
@@ -109,6 +120,8 @@ enum SelectionCommand {
                 }
             } catch {
                 guard !Task.isCancelled, self.current === card else { return }
+                if self.frontmost() != card.pid { self.stop(); return }
+                if error as? SelectionFailure == .permission { self.onAccessChange?(false) }
                 self.finish(card,.problem(error as? SelectionFailure ?? .unsupported))
             }
         }
@@ -181,7 +194,7 @@ enum SelectionCommand {
         guard current === card, let reading = card.result?.reading else { return }
         let selectedRoute = route()
         guard selectedRoute.id == card.routeID, frontmost() == card.pid else { stop(); return }
-        guard trusted() else { stop(); return }
+        guard checkAccess(card) else { return }
         guard selectedRoute.engine == .apple || card.phase == .confirm else { return }
         card.phase = .translating
         render(card)
@@ -205,12 +218,17 @@ enum SelectionCommand {
 
     private func run(_ card:SelectionCard,reading:Reading,route:TranslationRoute,session:TranslationSession?) async {
         guard current === card, !Task.isCancelled else { return }
-        guard frontmost() == card.pid, self.route().id == route.id, trusted() else { stop(); return }
+        guard frontmost() == card.pid, self.route().id == route.id else { stop(); return }
+        guard checkAccess(card) else { return }
         let progress = TranslationProgress()
         var failure: Error?
         do {
             _ = try await Translator.run(reading,route:route,apple:session,previewAvailable:languagesReady(),
-                                         transport:transport,progress:progress,onProgress:{ [weak self] _ in
+                                         transport:transport,progress:progress,beforeBatch:{ [weak self] in
+                guard let self, self.current === card, self.frontmost() == card.pid,
+                      self.route().id == card.routeID else { throw SelectionFailure.changed }
+                guard self.trusted() else { throw SelectionFailure.permission }
+            },onProgress:{ [weak self] _ in
                 guard let self, self.current === card, !Task.isCancelled else { return }
                 card.result = progress.result(reading,route:route)
                 self.live?.resize()
@@ -218,6 +236,15 @@ enum SelectionCommand {
         } catch { failure = error }
         guard current === card, !Task.isCancelled else { return }
         guard self.route().id == route.id, frontmost() == card.pid else { stop(); return }
+        if let reason = failure as? SelectionFailure {
+            if reason == .permission {
+                onAccessChange?(false)
+                card.result = nil
+                finish(card,.problem(reason))
+            } else { stop() }
+            return
+        }
+        guard checkAccess(card) else { return }
         card.result = progress.result(reading,route:route,error:failure)
         if let failure { finish(card,.failed(Translator.message(failure))) }
         else { finish(card,.finished) }

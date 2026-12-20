@@ -41,6 +41,15 @@ extension Checks {
         let table = [block("Name",5,10),block("Status",400,10),block("Alpha",5,40),
                      block("Active",400,40),block("Beta",5,70),block("Disabled",400,70)]
         assert(Reading(size:Example.size,segments:table,otherText:[],pixels:nil).columns == [[0,1,2,3,4,5]])
+        let smallTable = Reading(size:Example.size,segments:[
+            block("Storage",5,10),block("Document",5,65),block("Minimum space",400,63),
+            block("Local archive",5,100),block("250 MB required",400,99)],otherText:[],pixels:nil)
+        assert(smallTable.columns == [[0,1,2,3,4]])
+        assert(TranslationPlan(smallTable).direct[1] == "文档")
+        let alignedProse = Reading(size:Example.size,segments:[
+            block("Open the book.",5,25),block("Save a copy.",400,25),
+            block("Turn the page.",5,70),block("Close the book.",400,70)],otherText:[],pixels:nil)
+        assert(alignedProse.columns == [[0,2],[1,3]])
         try await protectedChecks(route:fake)
         let tiny = Reading(size:CGSize(width:300,height:110),
             segments:[block("Save",10,14,40),block("Retry",260,90,36)],otherText:[],pixels:nil)

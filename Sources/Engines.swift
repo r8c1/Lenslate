@@ -220,6 +220,7 @@ enum Translator {
     static func run(_ reading:Reading, route:TranslationRoute, apple:TranslationSession? = nil,
                     previewAvailable:Bool = false, transport:@escaping TranslationAPI.Transport = TranslationAPI.send,
                     progress supplied:TranslationProgress? = nil,
+                    beforeBatch:() throws -> Void = {},
                     onProgress:@escaping Progress = { _ in }) async throws -> [Int:String] {
         try Task.checkCancellation()
         let progress = supplied ?? TranslationProgress()
@@ -284,6 +285,7 @@ enum Translator {
                 context = references.joined(separator:"\n")
             }
             let values: [Int:String]
+            try beforeBatch()
             do {
                 values = try await TranslationAPI.translate(batch,context:context,route:route,transport:transport)
             } catch {

@@ -73,6 +73,27 @@ extension Checks {
         let card = SelectionController(visible:false)
         var permits = false, snapshots = 0
         var pid:pid_t = 123456
+        let model = AppModel()
+        var recording = true
+        model.screenAccess = { recording }
+        model.selectionAccess = { permits }
+        model.languageStatus = { .installed }
+        model.refreshAccess()
+        assert(!model.accessibilityReady && model.hasPermission)
+        model.captureBlocked()
+        recording = false
+        permits = true
+        model.refreshAccess()
+        assert(model.accessibilityReady && !model.hasPermission && model.notice == AppModel.permissionHint)
+        recording = true
+        model.refreshAccess()
+        assert(model.hasPermission && model.notice.isEmpty)
+        model.notice = "请更换快捷键"
+        model.refresh()
+        try await Task.sleep(for:.milliseconds(10))
+        assert(model.languagesReady && model.notice == "请更换快捷键")
+        permits = false
+        card.onAccessChange = { model.accessibilityReady = $0 }
         card.trusted = { permits }
         card.frontmost = { pid }
         card.onCapture = { snapshots += 1 }
@@ -105,6 +126,34 @@ extension Checks {
         assert(OfflineTranslation.technicalWord("Save") == nil)
         let plan = TranslationPlan(plain)
         assert(plan.direct.isEmpty && plan.pending == ["Save","Do not delete ZXQ1001XZ."])
+        card.fetch = { _ in SelectedText(text:text,bounds:nil) }
+        card.route = { routes[0] }
+        card.start()
+        try await wait(card,for:.confirm)
+        assert(model.accessibilityReady)
+        permits = false
+        card.current?.command?(.confirm)
+        assert(card.current?.phase == .problem(.permission) && card.current?.result == nil)
+        assert(!model.accessibilityReady)
+        permits = true
+        let longText = (1...14).map { "Read chapter \($0) in the book." }.joined(separator:"\n")
+        card.fetch = { _ in SelectedText(text:longText,bounds:nil) }
+        var batches = 0
+        card.transport = { request in
+            batches += 1
+            assert(batches == 1)
+            permits = false
+            let body = try JSONSerialization.jsonObject(with:request.httpBody!) as! [String:Any]
+            let items = body["text"] as! [String]
+            let reply = ["translations":items.map { ["text":"译文 "+$0] }]
+            return (try JSONSerialization.data(withJSONObject:reply),200)
+        }
+        card.start()
+        try await wait(card,for:.confirm)
+        card.current?.command?(.confirm)
+        try await wait(card,for:.problem(.permission))
+        assert(batches == 1 && card.current?.result == nil && !model.accessibilityReady)
+        permits = true
         card.fetch = { _ in SelectedText(text:text,bounds:nil) }
         for route in routes {
             card.route = { route }

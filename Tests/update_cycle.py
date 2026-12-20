@@ -1,4 +1,5 @@
 """Exercise Sparkle end-to-end with a throwaway host, loopback server and key."""
+import argparse
 import functools
 import http.server
 import os
@@ -11,10 +12,11 @@ import tempfile
 import threading
 import time
 import uuid
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'Tools'))
-from appcast import make_feed, verify_signatures
+from appcast import make_feed, sparkle, verify_signatures
 
 
 class Server(http.server.SimpleHTTPRequestHandler):
@@ -37,10 +39,21 @@ def build(host, metadata, binary, sdk):
     invoke('codesign', '--verify', '--deep', '--strict', host)
 
 
-def run(tmp, sdk, server):
+def run(tmp, sdk, server, legacy):
     info = plistlib.loads(Path('Resources/Info.plist').read_bytes())
     target = info['CFBundleVersion']
-    previous = str(int(target) - 1)
+    if legacy:
+        previous, version = '7', '0.4.3'
+    else:
+        item = ET.parse('docs/appcast.xml').find('channel/item')
+        previous = item.findtext(sparkle('version'))
+        version = item.findtext(sparkle('shortVersionString'))
+        if previous == target:
+            # Immediately after publication the live feed already points to this build.
+            previous, version = '9', '0.5.0'
+    if int(previous) >= int(target):
+        raise SystemExit('Expected an earlier starting build for the Sparkle probe.')
+    print(f'Isolated Sparkle host {version} ({previous}) → {info["CFBundleShortVersionString"]} ({target})', flush=True)
     test_id = 'local.lenslate.SparkleTest.' + uuid.uuid4().hex
     prefix = 'http://127.0.0.1:' + str(server.server_port) + '/'
     key, public = subprocess.check_output([
@@ -59,7 +72,7 @@ def run(tmp, sdk, server):
            '-Wl,-rpath,@executable_path/../Frameworks', 'Tests/UpdateProbe.m', '-o', binary)
     host = tmp / 'installed/LenslateProbe.app'
     image = tmp / 'source/LenslateProbe.app'
-    build(host, dict(info, CFBundleVersion=previous, CFBundleShortVersionString='0.4.4'), binary, sdk)
+    build(host, dict(info, CFBundleVersion=previous, CFBundleShortVersionString=version), binary, sdk)
     build(image, info, binary, sdk)
     archive = tmp / 'web/Probe.dmg'
     invoke('hdiutil', 'create', '-quiet', '-format', 'UDZO', '-volname', 'LenslateProbe',
@@ -127,6 +140,9 @@ def run(tmp, sdk, server):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--from-043', action='store_true', help='从首个支持 Sparkle 的版本开始')
+    args = parser.parse_args()
     os.chdir(ROOT)
     sdk = Path(subprocess.check_output(['Tools/sparkle.sh'], text=True).strip())
     # The relaunched test app must not need access to the user's Documents folder.
@@ -137,6 +153,6 @@ if __name__ == '__main__':
         with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
-                run(tmp, sdk, server)
+                run(tmp, sdk, server, args.from_043)
             finally:
                 server.shutdown()

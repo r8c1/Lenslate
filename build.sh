@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+/usr/bin/python3 -B Tools/distribution.py preflight app
 SPARKLE="$(./Tools/sparkle.sh)"
 APP="${LENSLATE_BUILD_DIR:-$PWD/dist}/译镜.app"
 # The renamed app retains the old bundle ID and must pass the same upgrade
@@ -24,8 +25,12 @@ swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx15.0"
     -F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
     -module-cache-path "$PWD/.build/cache" -O -whole-module-optimization \
     Sources/*.swift -o "$STAGE/Contents/MacOS/InPlace"
-codesign --force --timestamp=none --sign "$SIGNER" --identifier local.zero.InPlaceTranslate "$STAGE"
-codesign --verify --deep --strict "$STAGE"
+sign_options=(--timestamp=none)
+if [[ "${LENSLATE_DISTRIBUTION:-local}" == developer-id ]]; then
+    sign_options=(--options runtime --timestamp)
+fi
+codesign --force "${sign_options[@]}" --sign "$SIGNER" --identifier local.zero.InPlaceTranslate "$STAGE"
+/usr/bin/python3 -B Tools/distribution.py app "$STAGE"
 requirement() {
     codesign --display -r- "$1" 2>&1 | sed -nE 's/^(# )?designated => //p'
 }

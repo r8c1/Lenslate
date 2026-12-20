@@ -51,19 +51,45 @@ final class AppModel: ObservableObject {
     }
     var changed: (() -> Void)?
     var capture: (() -> Void)?
-    var permissionRequested = false
+    private var permissionRequested = false
+    private var refreshID = UUID()
+    var onRefresh: (() -> Void)?
+    var screenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
+    var selectionAccess: () -> Bool = { AXIsProcessTrusted() }
+    var languageStatus: () async -> LanguageAvailability.Status = {
+        await LanguageAvailability().status(from:OfflineTranslation.en,to:OfflineTranslation.zh)
+    }
+    static let permissionHint = "请在「隐私与安全性 → 录屏与系统录音」允许译镜，返回后重试。若仍无效，请退出后重开。"
+    static let languageHint = "请先下载英中语言包，也可切换翻译引擎。"
+    static let unsupportedHint = "当前系统未提供英中翻译。"
+    static let downloadHint = "语言包尚未就绪。可重试，或在「系统设置 → 通用 → 语言与地区」下载。"
     var ready: Bool { hasPermission && (route.engine != .apple || languagesReady) }
     func flip() { mode = mode.next }
 
+    func refreshAccess() {
+        accessibilityReady = selectionAccess()
+        hasPermission = screenAccess()
+        if hasPermission && notice == Self.permissionHint { notice = "" }
+    }
     func refresh() {
-        accessibilityReady = AXIsProcessTrusted()
-        hasPermission = CGPreflightScreenCaptureAccess()
+        refreshAccess()
+        onRefresh?()
+        let token = UUID()
+        refreshID = token
         Task {
-            let status = await LanguageAvailability().status(from:OfflineTranslation.en, to:OfflineTranslation.zh)
+            let status = await languageStatus()
+            guard refreshID == token else { return }
             languagesReady = status == .installed
-            if status == .unsupported && route.engine == .apple { notice = "当前系统未提供英中翻译。" }
-            if ready && !downloading { notice = "" }
+            if languagesReady && [Self.languageHint, Self.unsupportedHint, Self.downloadHint].contains(notice) { notice = "" }
+            if status == .unsupported && route.engine == .apple && notice.isEmpty {
+                notice = Self.unsupportedHint
+            }
         }
+    }
+    func captureBlocked() {
+        hasPermission = false
+        permissionRequested = true
+        notice = Self.permissionHint
     }
     func permission() {
         if !permissionRequested {
@@ -73,7 +99,7 @@ final class AppModel: ObservableObject {
             NSWorkspace.shared.open(url)
         }
         refresh()
-        if !hasPermission { notice = "在系统设置中允许「译镜」录屏，必要时退出并重新打开。" }
+        if !hasPermission { notice = Self.permissionHint }
     }
     func prepare() {
         guard !downloading else { return }
@@ -85,7 +111,7 @@ final class AppModel: ObservableObject {
             try await session.prepareTranslation()
             notice = ""
         } catch {
-            notice = "语言包尚未就绪。可重试，或在「系统设置 → 通用 → 语言与地区」下载。"
+            notice = Self.downloadHint
         }
         downloading = false
         configuration = nil
@@ -102,7 +128,7 @@ struct HomeView: View {
             HStack(spacing:10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width:40,height:40)
                 Text("译镜").font(.system(size:22,weight:.bold))
-                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.5.0"))
+                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.5.1"))
                     .font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing:8) {
@@ -258,7 +284,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var hotKeys: HotKeys?
     private let updates = UpdateMenu()
     private lazy var capture = CaptureController(mode:model.mode)
-    private var waiting = false
+    private var pendingCapture: Task<Void,Never>?
+    private var pendingID = UUID()
     private let selection = SelectionController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -267,6 +294,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         bar.button?.toolTip = "译镜 · 划词与框选翻译"
         selection.route = { [weak self] in self?.model.route ?? .apple }
         selection.languagesReady = { [weak self] in self?.model.languagesReady == true }
+        selection.onAccessChange = { [weak self] allowed in self?.model.accessibilityReady = allowed }
+        model.onRefresh = { [weak self] in self?.restoreShortcuts() }
+        capture.onPermissionDenied = { [weak self] in
+            guard let self else { return }
+            self.showHome()
+            self.model.captureBlocked()
+        }
         model.explainSelection = { [weak self] in
             guard let self else { return }
             self.model.accessibilityReady = AXIsProcessTrusted()
@@ -299,6 +333,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             shortcut.save(action)
             self.syncShortcuts()
+            self.restoreShortcuts()
             self.model.editingShortcut = false
             self.model.notice = ""
             self.makeMenu()
@@ -330,6 +365,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
                  name:NSWorkspace.didActivateApplicationNotification,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(changedScreen),
                  name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(didWake),
+                 name:NSWorkspace.didWakeNotification,object:nil)
         showHome()
         updates.start()
         Task(priority: .utility) { await OCR.prepare() }
@@ -356,6 +393,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windows.addItem(withTitle:"关闭窗口",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         main.addItem(withTitle:"窗口",action:nil,keyEquivalent:"").submenu = windows
         NSApp.mainMenu = main
+    }
+
+    private func restoreShortcuts() {
+        guard let hotKeys else { return }
+        var changed = false
+        for action in ShortcutAction.allCases where hotKeys.bindings.keys[action] == nil {
+            if hotKeys.install(.load(action),for:action) { changed = true }
+        }
+        if changed { syncShortcuts(); makeMenu() }
     }
 
     private func syncShortcuts() {
@@ -403,7 +449,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let mode = Mode(rawValue:sender.title) { model.mode = mode }
     }
     @objc func translateSelection() {
-        guard !waiting, !model.editingEngine, !model.editingShortcut else { return }
+        guard !model.editingEngine, !model.editingShortcut else { return }
+        cancelPendingCapture()
         if capture.active { capture.stop() }
         selection.start()
     }
@@ -432,15 +479,25 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func changedScreen() {
+        cancelPendingCapture()
         selection.stop()
         if capture.active { capture.stop() }
+        selection.pinned?.resize()
+        capture.restorePin()
     }
+    @objc func didWake() {
+        changedScreen()
+        model.refresh()
+    }
+    func applicationDidBecomeActive(_ notification:Notification) { model.refresh() }
     @objc func changedApp(_ event:Notification) {
         selection.environmentChanged()
-        if let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-           app.processIdentifier != getpid(), capture.active { capture.stop() }
+        if let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+            capture.activated(pid:app.processIdentifier)
+        }
     }
     @objc func showHome() {
+        cancelPendingCapture()
         selection.stop()
         if capture.active { capture.stop() }
         model.refresh()
@@ -461,29 +518,45 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.setActivationPolicy(.accessory)
         }
     }
+    private func cancelPendingCapture() {
+        pendingID = UUID()
+        pendingCapture?.cancel()
+        pendingCapture = nil
+    }
+
     func begin(hideHome:Bool) {
         selection.stop()
+        if pendingCapture != nil { cancelPendingCapture(); return }
         if capture.active { capture.stop(); return }
-        guard !waiting, !model.editingEngine, !model.editingShortcut else { return }
-        waiting = true
-        Task {
-            defer { waiting = false }
-            model.hasPermission = CGPreflightScreenCaptureAccess()
-            if model.route.engine == .apple && !model.languagesReady {
-                model.languagesReady = await LanguageAvailability().status(from:OfflineTranslation.en,to:OfflineTranslation.zh) == .installed
+        guard !model.editingEngine, !model.editingShortcut else { return }
+        let id = UUID()
+        pendingID = id
+        let routeID = model.route.id
+        let owner = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        pendingCapture = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            defer { if self.pendingID == id { self.pendingCapture = nil } }
+            self.model.refreshAccess()
+            if self.model.route.engine == .apple && !self.model.languagesReady {
+                let status = await self.model.languageStatus()
+                guard !Task.isCancelled else { return }
+                self.model.languagesReady = status == .installed
             }
-            guard model.ready else {
-                model.notice = "请先完成下方设置，或直接拖选练习文章。"
-                showHome(); return
+            guard self.model.route.id == routeID,
+                  owner == NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+            guard self.model.ready else {
+                self.model.notice = self.model.hasPermission ? AppModel.languageHint : AppModel.permissionHint
+                self.showHome(); return
             }
             if hideHome {
-                window.orderOut(nil)
+                self.window.orderOut(nil)
                 NSApp.setActivationPolicy(.accessory)
-                try? await Task.sleep(for: .milliseconds(110))
+                try? await Task.sleep(for:.milliseconds(110))
             }
-            capture.mode = model.mode
-            guard !model.editingEngine, !model.editingShortcut else { return }
-            capture.start(route:model.route,previewAvailable:model.languagesReady)
+            guard !Task.isCancelled, !self.model.editingEngine, !self.model.editingShortcut,
+                  self.model.route.id == routeID else { return }
+            self.capture.mode = self.model.mode
+            self.capture.start(route:self.model.route,previewAvailable:self.model.languagesReady)
         }
     }
 }

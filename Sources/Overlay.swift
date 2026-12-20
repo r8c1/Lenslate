@@ -311,7 +311,14 @@ final class CaptureController {
     private var page = PageLayout()
     private var legacyHost: NSView?
     private weak var activeView: SelectionView?
-    private var pinnedPanel: NSPanel?
+    private var pinnedPanel: PinnedPanel?
+    var onPermissionDenied: (() -> Void)?
+    var captureImage: (CaptureArea) async throws -> CGImage = { try await $0.capture() }
+    var regionDefaults = UserDefaults.standard
+    #if CHECKS
+    var testFrame: CGRect?
+    var testViews: [SelectionView] { panels.compactMap { $0.contentView as? SelectionView } }
+    #endif
     var hasPin: Bool { pinnedPanel != nil }
     var onStateChange: (() -> Void)?
     var onRead: (() -> Void)?
@@ -323,14 +330,21 @@ final class CaptureController {
 
     func start(route:TranslationRoute = .apple, previewAvailable:Bool = false) {
         if active { stop() }
+        let generation = current
         let screens = NSScreen.screens
-        let last = SavedRegion.load()
+        let last = SavedRegion.load(from:regionDefaults)
         var preferred: OverlayPanel?
         var underMouse: OverlayPanel?
         for screen in screens {
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { continue }
             let panel = OverlayPanel(screen: screen)
-            let view = SelectionView(frame: NSRect(origin:.zero,size: screen.frame.size))
+            #if CHECKS
+            if let testFrame {
+                guard screen.frame.contains(testFrame) else { continue }
+                panel.setFrame(testFrame,display:false)
+            }
+            #endif
+            let view = SelectionView(frame: NSRect(origin:.zero,size: panel.frame.size))
             let display = SavedRegion.screenIdentifier(number.uint32Value)
             view.remembered = last?.matching(display:display,size:screen.frame.size)
             if view.remembered != nil { preferred = panel }
@@ -344,12 +358,22 @@ final class CaptureController {
                 self.typesetter = next
                 self.show()
             }
-            view.onCancel = { [weak self] in self?.stop() }
-            view.onToggle = { [weak self] in self?.toggle() }
-            view.onPin = { [weak self] in self?.pin() }
+            view.onCancel = { [weak self,weak view] in
+                guard let self, let view, self.panels.contains(where:{ $0.contentView === view }) else { return }
+                self.stop()
+            }
+            view.onToggle = { [weak self,weak view] in
+                guard let self, let view, self.panels.contains(where:{ $0.contentView === view }) else { return }
+                self.toggle()
+            }
+            view.onPin = { [weak self,weak view] in
+                guard let self, let view, view === self.activeView else { return }
+                self.pin()
+            }
             view.onSelected = { [weak self,weak view] rect in
-                guard let self, let view else { return }
-                SavedRegion(display:display,size:screen.frame.size,rect:rect).save()
+                guard let self, let view, self.current == generation, self.activeView == nil else { return }
+                if let latest = self.currentRoute?(), latest.id != route.id { self.stop(); return }
+                SavedRegion(display:display,size:screen.frame.size,rect:rect).save(to:self.regionDefaults)
                 self.onStateChange?()
                 let area = CaptureArea(displayID: number.uint32Value, rect: rect, scale: screen.backingScaleFactor)
                 self.begin(area, on: view, route:route, previewAvailable:previewAvailable)
@@ -373,8 +397,18 @@ final class CaptureController {
         activeView = nil; typesetter = nil; page = PageLayout()
     }
 
+    func activated(pid:pid_t) {
+        if pid != getpid(), active { stop() }
+    }
+
+    func restorePin() {
+        guard let pin = pinnedPanel, let screen = pin.screen ?? NSScreen.main else { return }
+        pin.resultView.review.close()
+        pin.fit(in:screen.visibleFrame)
+    }
+
     func closePin() {
-        (pinnedPanel as? PinnedPanel)?.resultView.review.close()
+        pinnedPanel?.resultView.review.close()
         pinnedPanel?.orderOut(nil)
         pinnedPanel?.contentView = nil
         pinnedPanel = nil
@@ -429,7 +463,8 @@ final class CaptureController {
         job = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(20))
-                let image = try await area.capture()
+                guard let fetch = self?.captureImage, self?.current == id else { return }
+                let image = try await fetch(area)
                 guard let self, self.current == id else { return }
                 view.snapshot = NSImage(cgImage:image,size:area.rect.size)
                 view.progress(true)
@@ -446,19 +481,31 @@ final class CaptureController {
                     await self.translate(reading, route:route, previewAvailable:previewAvailable, id:id)
                 }
             } catch {
-                if self?.current == id { self?.fail(error.localizedDescription) }
+                guard let self, self.current == id, !Task.isCancelled else { return }
+                if CaptureArea.denied(error) {
+                    self.stop()
+                    self.onPermissionDenied?()
+                } else { self.fail(error.localizedDescription) }
             }
         }
     }
 
     private func translate(_ reading: Reading, route:TranslationRoute, session:TranslationSession? = nil,
                            previewAvailable:Bool = false, id: UUID) async {
+        guard current == id else { return }
+        if let latest = currentRoute?(), latest.id != route.id { stop(); return }
         let progress = TranslationProgress()
         var failure: Error?
         do {
             if route.engine != .apple { activeView?.message = "正在用 \(route.engine.rawValue) 翻译…" }
             _ = try await Translator.run(reading, route:route, apple:session,previewAvailable:previewAvailable,
-                                         progress:progress,onProgress:{ [weak self] _ in
+                                         progress:progress,beforeBatch:{ [weak self] in
+                guard let self, self.current == id else { throw CancellationError() }
+                if let latest = self.currentRoute?(), latest.id != route.id {
+                    self.stop()
+                    throw CancellationError()
+                }
+            },onProgress:{ [weak self] _ in
                 guard let self, self.current == id else { return }
                 self.typesetter = progress.result(reading,route:route)
                 if self.activeView?.paints.isEmpty == true {
@@ -561,15 +608,21 @@ final class PinnedPanel: NSPanel {
         view.paints = layout.update(result,mode:mode)
         let top: CGFloat = ReadingReport(result,paints:view.paints).issues.isEmpty ? 46 : 76
         if top != view.selection.minY {
-            let logical = CGSize(width:view.bounds.width,height:view.selection.height+top)
-            let visible = (screen?.visibleFrame ?? frame).insetBy(dx:6,dy:6)
-            let scale = min(1,visible.width/logical.width,visible.height/logical.height)
-            let size = CGSize(width:logical.width*scale,height:logical.height*scale)
-            setFrame(CGRect(x:min(frame.minX,visible.maxX-size.width),y:min(frame.minY,visible.maxY-size.height),
-                            width:size.width,height:size.height),display:false)
-            view.bounds = CGRect(origin:.zero,size:logical)
             view.selection.origin.y = top
-        }
+            fit(in:screen?.visibleFrame ?? frame)
+        } else { view.installBar() }
+    }
+
+    func fit(in screen:CGRect) {
+        let view = resultView
+        let logical = CGSize(width:max(ResultBar.size.width+12,view.selection.width),height:view.selection.maxY)
+        let visible = screen.insetBy(dx:6,dy:6)
+        let scale = min(1,visible.width/logical.width,visible.height/logical.height)
+        let size = CGSize(width:logical.width*scale,height:logical.height*scale)
+        let x = max(visible.minX,min(frame.minX,visible.maxX-size.width))
+        let y = max(visible.minY,min(frame.minY,visible.maxY-size.height))
+        setFrame(CGRect(x:x,y:y,width:size.width,height:size.height),display:false)
+        view.bounds = CGRect(origin:.zero,size:logical)
         view.installBar()
     }
 }

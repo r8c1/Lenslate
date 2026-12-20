@@ -12,6 +12,9 @@ extension Reading {
                 return a.minY == b.minY ? a.minX < b.minX : a.minY < b.minY
             }
             guard indices.count >= 4, depth < 3 else { return [order] }
+            // A short table can have a one-line heading narrower than
+            // its first column. Detect repeated cells before cutting a gutter.
+            if let table = tableOrder(order,boxes:boxes) { return [table] }
             let horizontal = indices.sorted { boxes[$0].minX < boxes[$1].minX }
             var right = boxes[horizontal[0]].maxX, best: (cut:Int,width:CGFloat)?
             for i in 1..<horizontal.count {
@@ -51,21 +54,34 @@ extension Reading {
             let left = Array(horizontal.prefix(cut)), rightIDs = Array(horizontal.dropFirst(cut))
             let a = region(left), b = region(rightIDs)
             guard min(a.maxY,b.maxY) > max(a.minY,b.minY) else { return [order] }
-            // Repeated, aligned rows of short cells are more likely a table.
-            if indices.count >= 6 && indices.allSatisfy({ segments[$0].lines.count == 1 && segments[$0].text.count <= 24 }) {
-                var rows = [[Int]]()
-                for id in order {
-                    if let first = rows.last?.first, abs(boxes[id].midY-boxes[first].midY) < boxes[id].height * 0.3 {
-                        rows[rows.count-1].append(id)
-                    } else { rows.append([id]) }
-                }
-                if rows.count >= 3, let n = rows.first?.count, n >= 2, rows.allSatisfy({ $0.count == n }) {
-                    return [rows.flatMap { row in row.sorted { boxes[$0].minX < boxes[$1].minX } }]
-                }
-            }
             return divide(left,depth:depth+1) + divide(rightIDs,depth:depth+1)
         }
         return divide(Array(segments.indices),depth:0)
+    }
+
+    private func tableOrder(_ order:[Int],boxes:[CGRect]) -> [Int]? {
+        var rows = [[Int]]()
+        for id in order {
+            guard segments[id].lines.count == 1 else { return nil }
+            if let first = rows.last?.first, abs(boxes[id].midY-boxes[first].midY) < boxes[id].height*0.3 {
+                rows[rows.count-1].append(id)
+            } else { rows.append([id]) }
+        }
+        let title = rows.first?.count == 1 ? rows.removeFirst() : []
+        guard rows.count >= 2, let width = rows.first?.count, width >= 2,
+              rows.allSatisfy({ $0.count == width }) else { return nil }
+        let grid = rows.map { row in row.sorted { boxes[$0].minX < boxes[$1].minX } }
+        for row in grid {
+            for (column,id) in row.enumerated() {
+                let text = segments[id].text
+                guard text.count <= 24 else { return nil }
+                if rows.count == 2 {
+                    guard !text.hasSuffix("."), !text.hasSuffix("?"), !text.hasSuffix("!"),
+                          abs(boxes[grid[0][column]].minX-boxes[id].minX) <= 6 else { return nil }
+                }
+            }
+        }
+        return title + grid.flatMap { $0 }
     }
 }
 

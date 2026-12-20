@@ -4,6 +4,9 @@ import Translation
 // Match complete, isolated UI labels only. Never replace words within prose.
 enum InterfaceEnglish {
     private static let labels: [String: String] = [
+        "file type":"文件类型", "image":"图像", "maximum size":"大小上限",
+        "start recording":"开始录制", "stop recording":"停止录制",
+        "setting":"设置", "document":"文档", "default value":"默认值", "request timeout":"请求超时",
         "general":"通用", "settings":"设置", "general settings":"通用设置",
         "preferences":"偏好设置", "system settings":"系统设置", "options":"选项",
         "account":"账户", "accounts":"账户", "profile":"个人资料", "privacy":"隐私",
@@ -160,6 +163,11 @@ enum OfflineTranslation {
                       onInvalid: ([Int]) -> Void = { _ in }, onProgress: ([Int:String]) -> Void = { _ in }) async throws -> [Int: String] {
         let plan = TranslationPlan(reading)
         let preferred = technicalWord(reading.selectionText)
+        // The offline model sometimes uses the postal meaning of "package"
+        // even in a deployment guide. Restrict the correction to software text.
+        let software = reading.segments.contains {
+            $0.text.range(of:#"(?i)\b(deploy(?:ing|ment)?|installer|dependencies|npm|pip)\b"#,options:.regularExpression) != nil
+        }
         var output = plan.direct
         if !output.isEmpty { onProgress(output) }
         let requests = plan.pending.enumerated().map {
@@ -172,8 +180,12 @@ enum OfflineTranslation {
             for try await item in session.translate(batch:batch) {
                 try Task.checkCancellation()
                 guard let key = item.clientIdentifier.flatMap(Int.init), plan.pending.indices.contains(key) else { continue }
-                let result = InterfaceEnglish.finish(item.targetText)
+                var result = InterfaceEnglish.finish(item.targetText)
                 guard !result.isEmpty, let ids = plan.positions[plan.pending[key]] else { continue }
+                if software, result.contains("包裹"),
+                   plan.pending[key].range(of:#"(?i)\bpackages?\b"#,options:.regularExpression) != nil {
+                    result = result.replacingOccurrences(of:"包裹",with:"软件包")
+                }
                 guard let restored = plan.restore(result,at:key) else {
                     altered = true
                     onInvalid(ids)

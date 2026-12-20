@@ -179,7 +179,7 @@ struct SelectionContent: View {
         }
         let size = CGSize(width:card.expanded ? 528 : 400,height:height)
         var next = anchor.frame(size:size,avoiding:otherPanel?.frame)
-        if card.pinned, let screen {
+        if card.pinned, let screen = screen ?? NSScreen.main {
             let safe = screen.visibleFrame.insetBy(dx:8,dy:8)
             next.size = CGSize(width:min(size.width,safe.width),height:min(size.height,safe.height))
             next.origin = CGPoint(x:max(safe.minX,min(frame.minX,safe.maxX-next.width)),

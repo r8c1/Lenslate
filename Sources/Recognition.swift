@@ -20,7 +20,13 @@ struct CaptureArea {
     let rect: CGRect  // local to the display, top-left origin
     let scale: CGFloat
 
+    static func denied(_ error:Error) -> Bool {
+        let failure = error as NSError
+        return failure.domain == SCStreamErrorDomain && failure.code == SCStreamError.Code.userDeclined.rawValue
+    }
+
     func capture() async throws -> CGImage {
+        try Task.checkCancellation()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw ReaderError.displayGone
@@ -29,7 +35,10 @@ struct CaptureArea {
         let masks = content.windows.filter {
             $0.owningApplication?.processID == getpid() && $0.title == OverlayPanel.marker
         }
-        let filter = SCContentFilter(display: display, excludingWindows: masks)
+        return try await capture(using:SCContentFilter(display:display,excludingWindows:masks))
+    }
+
+    func capture(using filter:SCContentFilter) async throws -> CGImage {
         let config = SCStreamConfiguration()
         config.sourceRect = rect
         config.width = Int((rect.width * scale).rounded())

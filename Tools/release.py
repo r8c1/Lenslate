@@ -14,6 +14,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
+import distribution
 from appcast import make_feed, sparkle, verify_signatures
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +33,9 @@ PUBLIC = Path('docs/appcast.xml')
 PAGES = [Path('README.md'), Path('docs/index.html'), PUBLIC]
 ASSETS = [OUT / f'Lenslate-{VERSION}-arm64.{ext}' for ext in ('dmg', 'pkg')]
 DOWNLOAD = GITHUB + '/releases/download/' + TAG + '/'
+LOCAL_NOTICE = '包内应用采用本机签名，未通过 Apple 公证，macOS 可能会拦截。'
+WEB_NOTICE = '包内应用仅使用本机签名，尚未通过 Apple 公证，macOS 可能会拦截。'
+FORMAL_NOTICE = 'DMG 和 PKG 均已使用 Developer ID 签名并通过 Apple 公证。'
 
 
 def require(condition, message):
@@ -79,12 +83,40 @@ def requirement(app):
     return req[1]
 
 
+def verify_upgrade(previous, app, version=None):
+    run('codesign', '--verify', '--deep', '--strict', previous)
+    if version:
+        old = plistlib.loads((previous / 'Contents/Info.plist').read_bytes())
+        require(old['CFBundleShortVersionString'] == version and int(old['CFBundleVersion']) < int(BUILD)
+                and all(old.get(key) == INFO[key] for key in ('CFBundleIdentifier', 'SUPublicEDKey', 'SUFeedURL')),
+                f'{version} 旧版应用或更新配置不匹配。')
+    run('codesign', '--verify', '--strict', '-R=' + requirement(previous), app)
+    run('codesign', '--verify', '--strict', '-R=' + requirement(app), previous)
+
+
+def verify_previous_release(app, temp):
+    version = ET.parse(PUBLIC).findtext('channel/item/' + sparkle('shortVersionString'))
+    previous = os.getenv('LENSLATE_PREVIOUS_APP')
+    if previous:
+        verify_upgrade(Path(previous), app, version)
+        return
+    archive = Path('.build') / f'release-v{version}' / f'public-Lenslate-{version}-arm64.pkg'
+    if archive.is_file():
+        folder = Path(temp) / 'previous'
+        run('pkgutil', '--expand-full', archive, folder)
+        verify_upgrade(folder / 'Lenslate.pkg/Payload/译镜.app', app, version)
+    else:
+        require(distribution.profile() == 'local', '正式签名迁移需要上版已发布应用，请设置 LENSLATE_PREVIOUS_APP。')
+
+
 def prepare(sdk, reuse):
     notes = preflight()
+    distribution.preflight('all')
     require(output(sdk / 'bin/generate_keys', '--account', BUNDLE, '-p') == INFO['SUPublicEDKey'],
             '钥匙串与应用公钥不一致，已停止发布。')
     print('运行应用回归和隔离升级测试', flush=True)
     run('./test.sh')
+    run(sys.executable, '-B', 'Tests/update_cycle.py', '--from-043')
     run(sys.executable, '-B', 'Tests/update_cycle.py')
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / '.build', prefix='ship.') as temp:
@@ -99,21 +131,37 @@ def prepare(sdk, reuse):
         else:
             app = Path(temp) / '译镜.app'
             run('./build.sh', env=dict(os.environ, LENSLATE_BUILD_DIR=temp))
-        run('codesign', '--verify', '--deep', '--strict', app)
+        distribution.verify_app(app)
         require(plistlib.loads((app/'Contents/Info.plist').read_bytes()) == INFO, '签名应用版本或更新配置不一致。')
         require(output('lipo', '-archs', app/'Contents/MacOS/InPlace') == 'arm64', '发布架构不匹配。')
         require((app/'Contents/Frameworks/Sparkle.framework/Sparkle').is_file(), '缺少 Sparkle。')
-        fresh = requirement(app)
+        requirement(app)
+        if PUBLIC.is_file():
+            verify_previous_release(app, temp)
         installed = Path('/Applications/译镜.app')
         if installed.is_dir():
-            run('codesign', '--verify', '--strict', '-R=' + requirement(installed), app)
-            run('codesign', '--verify', '--strict', '-R=' + fresh, installed)
+            verify_upgrade(installed, app)
         run('./package.sh', env=dict(os.environ, LENSLATE_BUILD_DIR=str(app.parent)))
         for asset in ASSETS:
             shutil.copyfile(Path('dist') / f'译镜-{VERSION}-arm64{asset.suffix}', asset)
     make_feed(INFO, ASSETS[0], DOWNLOAD, notes, FEED, sdk)
     verify_feed(FEED, ASSETS[0])
     write_notes(notes)
+    (OUT / 'distribution.json').write_text(json.dumps(manifest(), sort_keys=True))
+
+
+def manifest():
+    return {'profile': distribution.profile(), 'files': {
+        file.name: sha(file) for file in [*ASSETS, FEED, OUT / 'notes.md']
+    }}
+
+
+def verify_prepared():
+    require(json.loads((OUT / 'distribution.json').read_text()) == manifest(),
+            '分发模式、安装包、清单或发行说明已变化，请重新核实发布目录。')
+    if distribution.profile() == 'developer-id':
+        for asset in ASSETS:
+            distribution.validate(asset)
 
 
 def write_notes(notes):
@@ -132,7 +180,7 @@ def write_notes(notes):
 
 0.4.2 及更早版本请先从菜单栏退出旧版，再手动安装。自 0.4.3 起，可从菜单栏的放大镜菜单选择「检查更新…」。更新会重启应用，固定的译文和仅保存在内存的引擎配置会随退出清空。
 
-包内应用采用本机签名，未通过 Apple 公证，macOS 可能拦截。[Apple 安全说明](https://support.apple.com/zh-cn/102445) · [官网与使用演示]({WEB})
+{FORMAL_NOTICE if distribution.profile() == 'developer-id' else LOCAL_NOTICE}[Apple 安全说明](https://support.apple.com/zh-cn/102445) · [官网与使用演示]({WEB})
 
 ## SHA-256
 
@@ -146,6 +194,9 @@ def write_notes(notes):
 def update_pages():
     for page in PAGES[:2]:
         text = page.read_text()
+        local = LOCAL_NOTICE if page == PAGES[0] else WEB_NOTICE
+        require(local in text or FORMAL_NOTICE in text, f'{page} 缺少安装包签名提示。')
+        text = text.replace(local, FORMAL_NOTICE) if distribution.profile() == 'developer-id' else text.replace(FORMAL_NOTICE, local)
         text = re.sub(r'(?<=v)\d+\.\d+\.\d+|(?<=Lenslate-)\d+\.\d+\.\d+(?=-arm64)', VERSION, text)
         require(all(DOWNLOAD + file.name in text for file in ASSETS) and
                 GITHUB + '/releases/tag/' + TAG in text, f'{page} 缺少版本链接。')
@@ -177,6 +228,7 @@ def verify_release():
 
 
 def publish(resume):
+    verify_prepared()
     clean()
     tags = remote()
     if not resume:
