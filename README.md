@@ -138,6 +138,10 @@ open dist/译镜.app
 
 反馈识别或排版问题时，请附上 macOS 和译镜版本、使用的应用与翻译引擎、复现步骤和预期效果。如果能用[内置样图](docs/example.png)复现，标出框选范围就很有帮助。分享截图前请遮住私人信息和密钥。
 
+## 友链
+
+- [LINUX DO](https://linux.do/)
+
 ## 许可证
 
 译镜采用 [MIT License](LICENSE) 开源。应用内置的 Sparkle 使用其自身的许可证，许可文本随应用一同分发。
