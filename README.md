@@ -140,7 +140,7 @@ open dist/译镜.app
 
 ## 友链
 
-- [LINUX DO](https://linux.do/)
+**本项目认可 [LINUX DO 社区](https://linux.do/) 倡导的「真诚、友善、团结、专业」。**
 
 ## 许可证
 
