@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://r8c1.github.io/Lenslate/#demo">在线体验</a> ·
   <a href="#快速开始">下载安装</a> ·
-  <a href="https://github.com/r8c1/Lenslate/releases/tag/v0.5.2">v0.5.2 发行说明与校验值</a> ·
+  <a href="https://github.com/r8c1/Lenslate/releases/tag/v0.5.3">v0.5.3 发行说明与校验值</a> ·
   <a href="https://github.com/r8c1/Lenslate/issues">反馈问题</a> ·
   <a href="LICENSE">MIT License</a>
 </p>
@@ -29,8 +29,8 @@
 
 | 安装包 | 安装方式 |
 | --- | --- |
-| [下载 DMG](https://github.com/r8c1/Lenslate/releases/download/v0.5.2/Lenslate-0.5.2-arm64.dmg) | 打开磁盘映像，把「译镜」拖入「应用程序」。 |
-| [下载 PKG](https://github.com/r8c1/Lenslate/releases/download/v0.5.2/Lenslate-0.5.2-arm64.pkg) | 双击安装包，按向导完成安装。 |
+| [下载 DMG](https://github.com/r8c1/Lenslate/releases/download/v0.5.3/Lenslate-0.5.3-arm64.dmg) | 打开磁盘映像，把「译镜」拖入「应用程序」。 |
+| [下载 PKG](https://github.com/r8c1/Lenslate/releases/download/v0.5.3/Lenslate-0.5.3-arm64.pkg) | 双击安装包，按向导完成安装。 |
 
 > 包内应用采用本机签名，未通过 Apple 公证，macOS 可能会拦截。你也可以[从源码构建](#构建与验证)。
 
