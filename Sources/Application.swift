@@ -32,7 +32,7 @@ final class AppModel: ObservableObject {
         if #available(macOS 26,*) { return languagesReady }
         return false
     }
-    @Published var example = Example.web {
+    @Published var example = Example.sky {
         didSet { practicing = false }
     }
     @Published var shortcut = Shortcut.load().display
@@ -119,163 +119,6 @@ final class AppModel: ObservableObject {
     }
 }
 
-let teal = Color(red:0.0,green:0.43,blue:0.38)
-
-struct HomeView: View {
-    @ObservedObject var app: AppModel
-    var body: some View {
-        VStack(alignment:.leading,spacing:0) {
-            HStack(spacing:10) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width:40,height:40)
-                Text("译镜").font(.system(size:22,weight:.bold))
-                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.5.2"))
-                    .font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                Spacer()
-                HStack(spacing:8) {
-                    Text("英语")
-                    Image(systemName:"arrow.right").foregroundStyle(.secondary)
-                    Text("简体中文")
-                }.font(.system(size:13,weight:.medium))
-                Divider().frame(height:14).padding(.horizontal,3)
-                Button {
-                    app.editingEngine = true
-                } label: {
-                    HStack(spacing:6) {
-                        Label(app.route.engine.rawValue, systemImage:app.route.engine.icon)
-                        Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold))
-                    }.font(.system(size:12,weight:.medium)).padding(.horizontal,10).padding(.vertical,7)
-                        .foregroundStyle(app.route.engine.cloud ? Color.indigo : teal)
-                        .background((app.route.engine.cloud ? Color.indigo : teal).opacity(0.09), in:Capsule())
-                }.buttonStyle(.plain).help("切换翻译引擎")
-            }.padding(.bottom,23)
-            HStack(alignment:.center) {
-                Text("框选练习").font(.system(size:18,weight:.semibold))
-                Picker("样例", selection:$app.example) {
-                    ForEach(Example.allCases) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).frame(width:238)
-                Spacer()
-                if app.practicing {
-                    Menu("操作") {
-                        if let report = app.practiceReport, !report.issues.isEmpty {
-                            Button("查看详情或重试") { app.practiceView?.openReview() }
-                            Text(report.copyScope)
-                        }
-                        Button("固定译文") { app.pinPractice?() }
-                        Divider()
-                        ForEach(CopyKind.allCases,id:\.self) { kind in
-                            Button("复制"+kind.rawValue) { app.practiceView?.copyReading(kind) }
-                                .disabled(kind == .target && app.practiceReport?.translated == 0)
-                        }
-                    }.fixedSize().controlSize(.small).disabled(app.livePractice && app.practiceReport == nil)
-                    Button("还原") { app.practicing = false }.buttonStyle(.plain).foregroundStyle(teal)
-                }
-                Picker("模式",selection:$app.mode) {
-                    ForEach(Mode.allCases, id:\.rawValue) { mode in Text(mode.rawValue).tag(mode) }
-                }.pickerStyle(.segmented).labelsHidden().frame(width:165)
-            }.frame(height:30).padding(.bottom,12)
-            PracticeSheet(app:app).frame(height:284)
-                .clipShape(RoundedRectangle(cornerRadius:15))
-                .overlay(RoundedRectangle(cornerRadius:15).stroke(Color.black.opacity(0.085),lineWidth:1))
-                .shadow(color:.black.opacity(0.04),radius:6,y:3)
-            HStack(spacing:10) {
-                key("Tab","切换模式")
-                key("空格","按住看原文")
-                key("Esc","恢复")
-                Spacer()
-                Text(app.practiceStatus.isEmpty ? (app.livePractice ? "练习会选中整段，跨应用仅识别框内文字" : "拖选体验预置译文，跨应用仅识别框内文字") : app.practiceStatus)
-                    .lineLimit(1).font(.system(size:11)).foregroundStyle(.secondary)
-                if let report = app.practiceReport, !report.issues.isEmpty {
-                    Button("查看详情") { app.practiceView?.openReview() }
-                        .buttonStyle(.plain).foregroundStyle(teal).font(.system(size:12,weight:.medium))
-                }
-            }.padding(.vertical,14)
-            Divider()
-            HStack(spacing:10) {
-                VStack(alignment:.leading,spacing:6) {
-                    HStack(spacing:8) {
-                        Text("框选翻译").font(.system(size:16,weight:.semibold))
-                        Button { app.showShortcut() } label: {
-                            Label(app.shortcut.isEmpty ? "设置快捷键" : app.shortcut,systemImage:"keyboard")
-                                .font(.system(size:12,weight:.semibold)).foregroundStyle(teal)
-                                .padding(.horizontal,8).padding(.vertical,3)
-                                .background(teal.opacity(0.08),in:RoundedRectangle(cornerRadius:6))
-                        }.buttonStyle(.plain).help("自定义框选快捷键")
-                    }
-                    Text(app.shortcut.isEmpty ? "快捷键不可用，请重新设置或从菜单栏框选。" :
-                         app.ready && app.canRepeat ? "按快捷键后按回车可复用上次选区，也可重新拖选。" :
-                         app.ready ? "打开自己的 PDF、图片或软件，按快捷键后拖选英文。" :
-                            app.route.engine == .apple ? "首次使用需允许截屏，并安装系统英中语言包。" : "翻译其他应用前，请先允许截屏。")
-                        .foregroundStyle(.secondary).font(.system(size:12))
-                }
-                Spacer()
-                if app.ready {
-                    Button("开始框选") { app.capture?() }.buttonStyle(.borderedProminent).controlSize(.large)
-                } else {
-                    setupButton(app.hasPermission ? "已授权" : "允许录屏",app.hasPermission) { app.permission() }
-                    if app.route.engine == .apple {
-                        setupButton(app.languagesReady ? "语言包就绪" : app.downloading ? "准备中…" : "下载语言包",app.languagesReady) { app.prepare() }
-                            .disabled(app.downloading)
-                    }
-                }
-            }.padding(.top,14)
-            HStack(spacing:10) {
-                VStack(alignment:.leading,spacing:6) {
-                    HStack(spacing:8) {
-                        Text("划词翻译").font(.system(size:16,weight:.semibold))
-                        Button { app.showShortcut(.selection) } label: {
-                            Label(app.selectionShortcut.isEmpty ? "设置快捷键" : app.selectionShortcut,systemImage:"keyboard")
-                                .font(.system(size:12,weight:.semibold)).foregroundStyle(teal)
-                                .padding(.horizontal,8).padding(.vertical,3)
-                                .background(teal.opacity(0.08),in:RoundedRectangle(cornerRadius:6))
-                        }.buttonStyle(.plain).help("自定义划词快捷键")
-                    }
-                    Text(app.selectionShortcut.isEmpty ? "快捷键不可用，请重新设置或从菜单栏划词。" :
-                        "在浏览器、文稿或 PDF 中选中英文，再按快捷键。首次使用需允许辅助功能。")
-                        .foregroundStyle(.secondary).font(.system(size:12))
-                }
-                Spacer()
-                if app.accessibilityReady {
-                    Label("辅助功能已允许",systemImage:"checkmark.circle.fill")
-                        .font(.system(size:12,weight:.medium)).foregroundStyle(teal)
-                } else {
-                    Button("设置辅助功能") { app.explainSelection?() }.controlSize(.large)
-                }
-            }.padding(.top,14)
-            HStack {
-                Text(app.notice.isEmpty ? (app.route.engine == .apple ? "关闭此窗口后，译镜会留在菜单栏。" :
-                    "练习与框选都会将选中文字发送至 \(app.route.displayName.prefix(42))。截图保留在本机。") : app.notice)
-                    .font(.system(size:11.5)).foregroundStyle(app.notice.isEmpty ? Color.secondary : Color.orange)
-                Spacer()
-                Button("刷新状态") { app.refresh() }.buttonStyle(.plain).font(.system(size:11.5)).foregroundStyle(teal)
-            }.padding(.top,14)
-        }
-        .padding(.horizontal,28).padding(.top,34).padding(.bottom,22)
-        .frame(width:824)
-        .tint(teal)
-        .background(Color(nsColor:NSColor(hex:0xF5F8F8)))
-        .environment(\.colorScheme,.light)
-        .sheet(isPresented:$app.editingEngine) { EngineSettings(app:app) }
-        .sheet(isPresented:$app.editingShortcut) { ShortcutSettings(app:app) }
-        .translationTask(app.configuration) { session in await app.download(session) }
-    }
-
-    func key(_ key: String,_ text: String) -> some View {
-        HStack(spacing:6) {
-            Text(key).font(.system(size:11,weight:.medium)).padding(.horizontal,6).padding(.vertical,2)
-                .background(.white,in:RoundedRectangle(cornerRadius:4))
-                .overlay(RoundedRectangle(cornerRadius:4).stroke(.black.opacity(0.13)))
-            Text(text).font(.system(size:12)).foregroundStyle(.secondary)
-        }.padding(.trailing,5)
-    }
-    @ViewBuilder func setupButton(_ s:String,_ ok:Bool,_ task:@escaping () -> Void) -> some View {
-        if ok {
-            Label(s,systemImage:"checkmark.circle.fill").foregroundStyle(teal).font(.system(size:12,weight:.medium))
-        } else {
-            Button(s,action:task).controlSize(.large)
-        }
-    }
-}
-
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = AppModel()
@@ -353,8 +196,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.title = "译镜"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.backgroundColor = NSColor(hex:0xF5F8F8)
-        window.appearance = NSAppearance(named:.aqua)
+        window.backgroundColor = Palette.window
         window.contentView = host
         window.center()
         window.delegate = self

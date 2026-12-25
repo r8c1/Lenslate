@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-extension NSColor {
-    convenience init(hex n: Int) {
-        self.init(srgbRed: CGFloat((n >> 16) & 255)/255, green: CGFloat((n >> 8) & 255)/255,
-                  blue: CGFloat(n & 255)/255, alpha: 1)
-    }
-}
-
 enum Landscape {
     // A vector night sky for the local practice sheet.
     static func draw(in box: CGRect) {
@@ -99,12 +92,25 @@ final class PracticeView: NSView {
     private var liveResult: Typesetter?
     private var pageLayout = PageLayout()
     private var pagePixels: Pixels?
+    private var darkPaper = false
+    var prefersDarkPaper = false {
+        didSet { updatePaper() }
+    }
     var example: Example = .sky {
         didSet {
             guard oldValue != example else { return }
             resetReading(); peek = false; start = nil; rect = .zero
-            pagePixels = example == .sky ? nil : Pixels(example.image(),size:Example.size)
+            pagePixels = nil
         }
+    }
+
+    // Keep the backdrop and the pixel samples used for text repair together
+    // for the duration of a drag or translation, even across a theme change.
+    private func updatePaper() {
+        guard darkPaper != prefersDarkPaper, start == nil, chosen.isEmpty, trial == nil else { return }
+        darkPaper = prefersDarkPaper
+        pagePixels = nil
+        needsDisplay = true
     }
     let pairs = [
         ("Viewing the night sky","观赏夜空"),
@@ -119,7 +125,7 @@ final class PracticeView: NSView {
         }
     }
     func font(_ i: Int) -> NSFont {
-        i == 0 ? NSFont(name: "Georgia-Bold",size:26) ?? .boldSystemFont(ofSize: 26) : .systemFont(ofSize: 16)
+        i == 0 ? NSFont(name:"Georgia",size:28) ?? .systemFont(ofSize:28,weight:.semibold) : .systemFont(ofSize:16)
     }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
     override func updateTrackingAreas() {
@@ -143,6 +149,9 @@ final class PracticeView: NSView {
         let all = example == .sky ? lines.map { Paragraph(lines:[$0]) } : entries.map(\.paragraph)
         var protected = all.indices.filter { !chosen.contains($0) }.map { all[$0].rect }
         if example == .sky { protected.append(CGRect(x:bounds.width-282,y:0,width:282,height:bounds.height)) }
+        if pagePixels == nil && (example != .sky || darkPaper) {
+            pagePixels = Pixels(sampleImage(),size:Example.size)
+        }
         let page = Reading(size:Example.size,segments:chosen.map { all[$0] },otherText:protected,pixels:pagePixels)
         let translations = Dictionary(uniqueKeysWithValues:chosen.enumerated().map { id,index in
             (id, example == .sky ? pairs[index].1 : entries[index].translation)
@@ -185,12 +194,14 @@ final class PracticeView: NSView {
         trial?.cancel()
         trial = nil; liveResult = nil; pageLayout = PageLayout()
         if !chosen.isEmpty { chosen = [] }
+        updatePaper()
         needsDisplay = true
     }
+    private func drawPage() {
+        if example == .sky { drawSky() } else { example.draw(dark:darkPaper) }
+    }
     func sampleImage() -> CGImage {
-        Example.rasterize {
-            if example == .sky { drawSky() } else { example.draw() }
-        }
+        Example.rasterize { drawPage() }
     }
     private func translateSample(_ selection:CGRect) {
         let started = ProcessInfo.processInfo.systemUptime
@@ -291,29 +302,30 @@ final class PracticeView: NSView {
     }
     @objc func copy(_ sender:Any?) { copyReading(.target) }
     override func draw(_ dirtyRect: NSRect) {
-        if example == .sky { drawSky() }
-        else { example.draw() }
+        drawPage()
         if let output = readingResult, !peek {
             hits = pageLayout.update(output,mode:mode)
             for paint in hits { paint.draw() }
         }
         if start != nil && !rect.isEmpty {
-            NSColor.systemTeal.withAlphaComponent(0.14).setFill(); rect.fill()
-            NSColor(hex:0x008875).setStroke()
-            NSBezierPath(rect:rect).stroke()
+            CaptureFrame.draw(rect,onDark:darkPaper || example == .settings)
+        } else if example == .sky, start == nil, chosen.isEmpty, trial == nil, !peek {
+            // A hint in the view only, never in the OCR or pinned image.
+            CaptureFrame.draw(lines[1].rect.insetBy(dx:-8,dy:-6),onDark:darkPaper,hint:true)
         }
     }
     private func drawSky() {
-        NSColor.white.setFill(); bounds.fill()
-        let sky = CGRect(x:bounds.width-274,y:18,width:256,height:bounds.height-36)
+        NSColor(hex:darkPaper ? 0x24272A : 0xFFFFFF).setFill(); bounds.fill()
+        let sky = CGRect(x:bounds.width-276,y:20,width:256,height:bounds.height-40)
         Landscape.draw(in:sky)
-        let header = NSAttributedString(string:"FIELD NOTES    /    04",attributes:[
-            .font: NSFont.systemFont(ofSize:10,weight:.bold),.kern:1.2,.foregroundColor:NSColor(hex:0x167469)])
-        header.draw(at: CGPoint(x:28,y:21))
+        let header = NSAttributedString(string:"Field notes  /  04",attributes:[
+            .font:NSFont.monospacedDigitSystemFont(ofSize:12,weight:.medium),
+            .foregroundColor:NSColor(hex:darkPaper ? 0xA2ADB0 : 0x626C70)])
+        header.draw(at: CGPoint(x:28,y:20))
         let source = lines
         for (i,line) in source.enumerated() {
             (line.text as NSString).draw(at: line.rect.origin,withAttributes:[
-                .font:font(i),.foregroundColor: NSColor(hex:0x162D40)])
+                .font:font(i),.foregroundColor:NSColor(hex:darkPaper ? 0xF0F3F3 : 0x1B2426)])
         }
     }
 }
@@ -332,6 +344,7 @@ struct PracticeSheet: NSViewRepresentable {
     }
     func updateNSView(_ v: PracticeView,context:Context) {
         v.example = app.example
+        v.prefersDarkPaper = context.environment.colorScheme == .dark
         v.livePractice = app.livePractice
         v.route = app.route
         v.previewAvailable = app.languagesReady

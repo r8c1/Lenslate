@@ -26,84 +26,118 @@ struct SelectionContent: View {
     }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:11) {
-            HStack(spacing:8) {
-                HStack(spacing:8) {
-                    Image(systemName:"text.cursor").foregroundStyle(teal)
-                    Text("划词翻译").font(.system(size:13,weight:.semibold))
-                    Text(card.engine.rawValue).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                    Spacer(minLength:0)
-                }
-                .frame(minHeight:20)
-                .overlay {
-                    SelectionDragArea()
-                        .padding(EdgeInsets(top:-14,leading:-17,bottom:-10,trailing:0))
-                        .help("拖动标题栏移动浮窗\n" + card.destination)
-                }
-                if card.canCopy {
-                    Button { card.command?(.pin) } label: {
-                        Image(systemName:card.pinned ? "pin.fill" : "pin")
-                            .foregroundStyle(card.pinned ? teal : Color.secondary)
-                    }.disabled(card.pinned).help(card.pinned ? "已固定，拖动标题栏可移动" : "固定译文  P")
-                }
-                Button { card.command?(.close) } label: {
-                    Image(systemName:"xmark").frame(width:20,height:20)
-                }.help("关闭  Esc").keyboardShortcut(.cancelAction)
-            }.buttonStyle(.plain)
+        VStack(alignment:.leading,spacing:0) {
+            header
             Divider()
             if case .problem(let error) = card.phase {
                 problem(error)
             } else {
-                if card.phase == .confirm {
-                    VStack(alignment:.leading,spacing:4) {
-                        Text("确认将下方选中文字发送至").font(.callout).foregroundStyle(.secondary)
-                        Text(verbatim:card.destination).font(.system(size:12,weight:.medium,design:.monospaced))
-                            .textSelection(.enabled).help(card.destination)
-                    }
-                }
-                ScrollView {
-                    VStack(alignment:.leading,spacing:14) {
-                        if let result = card.result {
-                            ForEach(result.reading.segments.indices,id:\.self) { id in
-                                paragraph(result,id:id)
-                            }
-                        }
-                    }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,6)
-                }
-                if card.phase == .translating {
-                    HStack(spacing:7) {
-                        ProgressView().controlSize(.small)
-                        Text(card.result?.draftIDs.isEmpty == false ? "已显示初译，等待终译…" : "正在翻译…")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                } else if case .failed(let message) = card.phase {
-                    Text(message).font(.callout).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
-                }
+                reading
                 Divider()
-                HStack(spacing:10) {
-                    if card.long {
-                        Button(card.expanded ? "收起" : "展开") { card.command?(.expand) }
-                            .buttonStyle(.plain).foregroundStyle(teal)
-                    }
-                    Spacer()
-                    if card.phase == .confirm {
-                        Button("取消") { card.command?(.close) }
-                        Button("确认并翻译") { card.command?(.confirm) }.buttonStyle(.borderedProminent)
-                    } else if card.canCopy {
-                        ForEach(CopyKind.allCases,id:\.self) { kind in
-                            Button(copyTitle(kind)) { card.copy(kind) }
-                                .disabled(kind == .target && !card.hasTranslation)
-                        }
-                    } else {
-                        Button("取消") { card.command?(.close) }
-                    }
-                }.controlSize(.regular)
+                actions
             }
         }
-        .padding(.horizontal,17).padding(.vertical,14)
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-        .background(Color(nsColor:.windowBackgroundColor))
-        .tint(teal)
+        .foregroundStyle(Palette.ink).tint(Palette.accent)
+        .paperPanel(radius:16)
+    }
+
+    private var header: some View {
+        HStack(spacing:4) {
+            HStack(spacing:8) {
+                Image(systemName:"text.cursor").foregroundStyle(Palette.secondary)
+                Text("划词翻译").font(.system(size:13,weight:.semibold))
+                Text(card.engine.rawValue).font(.system(size:12)).foregroundStyle(Palette.muted)
+                Spacer(minLength:0)
+            }
+            .frame(height:24)
+            .overlay {
+                SelectionDragArea()
+                    .padding(EdgeInsets(top:-12,leading:-16,bottom:-8,trailing:0))
+                    .help("拖动标题栏移动浮窗\n" + card.destination)
+            }
+            if card.canCopy {
+                Button { card.command?(.pin) } label: {
+                    Image(systemName:card.pinned ? "pin.fill" : "pin")
+                        .foregroundStyle(card.pinned ? Palette.accent : Palette.secondary)
+                        .frame(width:24,height:24).contentShape(Rectangle())
+                }
+                .disabled(card.pinned).accessibilityLabel(card.pinned ? "已固定" : "固定译文")
+                .help(card.pinned ? "已固定，拖动标题栏可移动" : "固定译文  P")
+            }
+            Button { card.command?(.close) } label: {
+                Image(systemName:"xmark").frame(width:24,height:24).contentShape(Rectangle())
+            }.accessibilityLabel("关闭").help("关闭  Esc").keyboardShortcut(.cancelAction)
+        }
+        .buttonStyle(.plain).font(.system(size:16))
+        .padding(.horizontal,16).padding(.top,12).padding(.bottom,8)
+    }
+
+    private var reading: some View {
+        VStack(alignment:.leading,spacing:8) {
+            if card.phase == .confirm {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("确认将下方选中文字发送至").foregroundStyle(Palette.secondary)
+                    // Keep the destination visible while scrolling the selection.
+                    // A long custom endpoint can be scrolled independently.
+                    let address = Text(verbatim:card.destination)
+                        .font(.system(size:12,weight:.medium,design:.monospaced))
+                        .textSelection(.enabled).help(card.destination)
+                        .fixedSize(horizontal:false,vertical:true)
+                    ViewThatFits(in:.vertical) {
+                        address
+                        ScrollView { address.frame(maxWidth:.infinity,alignment:.leading) }
+                            .frame(height:48)
+                    }
+                }.padding(.bottom,4)
+            }
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    if let result = card.result {
+                        ForEach(result.reading.segments.indices,id:\.self) { id in
+                            paragraph(result,id:id)
+                        }
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,8)
+            }
+            if card.phase == .translating {
+                HStack(spacing:8) {
+                    ProgressView().controlSize(.small)
+                    Text(card.result?.draftIDs.isEmpty == false ? "已显示初译，等待终译…" : "正在翻译…")
+                        .foregroundStyle(Palette.muted)
+                }
+            } else if case .failed(let message) = card.phase {
+                Text(message).foregroundStyle(Palette.warning).fixedSize(horizontal:false,vertical:true)
+            }
+        }.padding(.horizontal,16).padding(.vertical,12)
+    }
+
+    private var actions: some View {
+        HStack(spacing:8) {
+            if card.long {
+                Button(card.expanded ? "收起" : "展开") { card.command?(.expand) }
+                    .buttonStyle(LensButton(.quiet,compact:true))
+            }
+            Spacer(minLength:0)
+            if card.phase == .confirm {
+                Button("取消") { card.command?(.close) }
+                Button("确认并翻译") { card.command?(.confirm) }.buttonStyle(LensButton(.primary,compact:true))
+            } else if card.canCopy {
+                ForEach(CopyKind.allCases,id:\.self) { kind in
+                    Button { card.copy(kind) } label: {
+                        Text(copyTitle(kind)).frame(minWidth:52)
+                    }
+                    .buttonStyle(LensButton(kind == .target ? .primary : .quiet,compact:true))
+                    .disabled(kind == .target && !card.hasTranslation)
+                    .help("复制"+kind.rawValue+"  "+kind.shortcut)
+                }
+            } else {
+                Button("取消") { card.command?(.close) }
+            }
+        }
+        .buttonStyle(LensButton(.secondary,compact:true))
+        .padding(.vertical,8).padding(.horizontal,12)
+        .background { Rectangle().fill(Palette.ink.opacity(0.025)) }
     }
 
     private func copyTitle(_ kind:CopyKind) -> String {
@@ -114,20 +148,21 @@ struct SelectionContent: View {
     }
 
     private func paragraph(_ result:Typesetter,id:Int) -> some View {
-        VStack(alignment:.leading,spacing:6) {
+        VStack(alignment:.leading,spacing:8) {
             Text(verbatim:result.reading.segments[id].text)
                 .font(.system(size:word ? 20 : 14,weight:word ? .semibold : .regular))
-                .foregroundStyle(word ? Color.primary : Color.secondary)
+                .foregroundStyle(word ? Palette.ink : Palette.secondary)
+                .lineSpacing(4)
             if let translated = result.translations[id] {
-                Text(verbatim:translated).font(.system(size:word ? 19 : 16,weight:.medium))
-                    .foregroundStyle(Color(nsColor:.labelColor)).lineSpacing(3)
+                Text(verbatim:translated).font(.system(size:word ? 18 : 16,weight:.medium))
+                    .foregroundStyle(Palette.ink).lineSpacing(4)
             }
             if result.draftIDs.contains(id) {
-                Text("Apple 初译").font(.caption).foregroundStyle(.secondary)
+                Text("Apple 初译").font(.system(size:12)).foregroundStyle(Palette.muted)
             } else if result.reading.verbatim.contains(id) {
-                Text("保留原文").font(.caption).foregroundStyle(.secondary)
+                Text("保留原文").font(.system(size:12)).foregroundStyle(Palette.muted)
             } else if card.canCopy && result.translations[id] == nil {
-                Text("本段未译").font(.caption).foregroundStyle(.orange)
+                Text("本段未译").font(.system(size:12)).foregroundStyle(Palette.warning)
             }
         }.fixedSize(horizontal:false,vertical:true)
     }
@@ -138,22 +173,22 @@ struct SelectionContent: View {
                 Text("仅在你主动划词时读取选中文字，不需要录屏权限。")
                     .font(.system(size:14,weight:.medium))
             }
-            Text(reason.message).foregroundStyle(.secondary).lineSpacing(3)
-        }.fixedSize(horizontal:false,vertical:true)
+            Text(reason.message).foregroundStyle(Palette.secondary).lineSpacing(4)
+        }.fixedSize(horizontal:false,vertical:true).padding(16)
         Spacer(minLength:0)
-        HStack {
+        HStack(spacing:8) {
             Spacer()
             if reason == .permission {
                 Button("稍后") { card.command?(.close) }
-                Button("打开辅助功能设置") { card.command?(.settings) }.buttonStyle(.borderedProminent)
+                Button("打开辅助功能设置") { card.command?(.settings) }.buttonStyle(LensButton(.primary))
             } else if reason.offersCapture {
-                Button("手动框选") { card.command?(.capture) }.buttonStyle(.borderedProminent)
+                Button("手动框选") { card.command?(.capture) }.buttonStyle(LensButton(.primary))
             } else if reason == .language {
-                Button("前往首页") { card.command?(.home) }.buttonStyle(.borderedProminent)
+                Button("前往首页") { card.command?(.home) }.buttonStyle(LensButton(.primary))
             } else {
                 Button("知道了") { card.command?(.close) }
             }
-        }
+        }.buttonStyle(LensButton()).padding(.horizontal,16).padding(.bottom,12)
     }
 }
 

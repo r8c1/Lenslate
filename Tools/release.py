@@ -178,7 +178,7 @@ def write_notes(notes):
 - [DMG 拖放安装]({DOWNLOAD}{dmg.name})
 - [PKG 向导安装]({DOWNLOAD}{pkg.name})
 
-0.4.2 及更早版本请先从菜单栏退出旧版，再手动安装。自 0.4.3 起，可从菜单栏的放大镜菜单选择「检查更新…」。更新会重启应用，固定的译文和仅保存在内存的引擎配置会随退出清空。
+0.4.2 及更早版本请先从菜单栏退出旧版，再手动安装。自 0.4.3 起，可点击菜单栏中的译镜图标，选择「检查更新…」。更新会重启应用，固定的译文和仅保存在内存的引擎配置会随退出清空。
 
 {FORMAL_NOTICE if distribution.profile() == 'developer-id' else LOCAL_NOTICE}[Apple 安全说明](https://support.apple.com/zh-cn/102445) · [官网与使用演示]({WEB})
 

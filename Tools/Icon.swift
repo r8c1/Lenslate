@@ -12,10 +12,12 @@ guard let source = CGImageSourceCreateWithURL(master as CFURL,nil),
     fatalError("无法载入 Artwork/Lenslate.png")
 }
 precondition(artwork.width == 1254 && artwork.height == 1254, "请核对母版的透明边距")
-// Align the optical bounds of this master to a centered 824 pt tile on
-// the 1024 pt macOS icon canvas. Preserve the transparent rounded edges.
-let sx = 824.0/1052.0, sy = 824.0/1059.0
-let artRect = CGRect(x:100-98*sx, y:100-89*sy, width:1254*sx, height:1254*sy)
+// Bounds at 50% alpha, measured from the lower left of the transparent master.
+// Fit the tile, including its thin metal edge, to the macOS icon grid.
+let tile = CGRect(x:48,y:57,width:1150,height:1133)
+let sx = 824/tile.width, sy = 824/tile.height
+let artRect = CGRect(x:100-tile.minX*sx, y:100-tile.minY*sy,
+                     width:CGFloat(artwork.width)*sx, height:CGFloat(artwork.height)*sy)
 for edge in [16,32,128,256,512] {
     for mult in [1,2] {
         let n = edge*mult

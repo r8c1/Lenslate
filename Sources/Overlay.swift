@@ -30,6 +30,39 @@ func selectionRect(_ a: CGPoint, _ b: CGPoint, in bounds: CGRect) -> CGRect {
         .integral.intersection(bounds)
 }
 
+// The diagonal corners mark the start and end of the same gesture in
+// the practice page and in the screen overlay. Both use flipped coordinates.
+enum CaptureFrame {
+    static func draw(_ rect:CGRect, onDark:Bool, hint:Bool = false) {
+        let color = NSColor(hex:onDark ? 0x7CE6CC : 0x006D60)
+        if hint {
+            color.withAlphaComponent(0.06).setFill()
+            NSBezierPath(roundedRect:rect,xRadius:4,yRadius:4).fill()
+        } else {
+            let outline = NSBezierPath(rect:rect)
+            NSColor.black.withAlphaComponent(0.4).setStroke()
+            outline.lineWidth = 3
+            outline.stroke()
+            color.setStroke()
+            outline.lineWidth = 1
+            outline.stroke()
+        }
+        let length = min(12,rect.width/2,rect.height/2)
+        let corners = NSBezierPath()
+        corners.move(to:CGPoint(x:rect.minX,y:rect.minY+length))
+        corners.line(to:rect.origin)
+        corners.line(to:CGPoint(x:rect.minX+length,y:rect.minY))
+        corners.move(to:CGPoint(x:rect.maxX-length,y:rect.maxY))
+        corners.line(to:CGPoint(x:rect.maxX,y:rect.maxY))
+        corners.line(to:CGPoint(x:rect.maxX,y:rect.maxY-length))
+        corners.lineJoinStyle = .round
+        corners.lineCapStyle = .round
+        corners.lineWidth = hint ? 2 : 3
+        color.setStroke()
+        corners.stroke()
+    }
+}
+
 @MainActor
 final class SelectionView: NSView {
     override var isFlipped: Bool { true }
@@ -243,7 +276,7 @@ final class SelectionView: NSView {
         NSColor.black.withAlphaComponent(choosing ? 0 : 0.004).setFill()
         dirtyRect.fill(using: .copy)
         if pinned {
-            NSColor(hex:0x17323C).setFill()
+            Palette.overlay.setFill()
             bounds.fill()
             snapshot?.draw(in:selection,from:.zero,operation:.copy,fraction:1,respectFlipped:true,hints:nil)
         }
@@ -251,15 +284,13 @@ final class SelectionView: NSView {
             NSColor.black.withAlphaComponent(0.23).setFill(); bounds.fill()
             if !selection.isEmpty {
                 NSColor.clear.setFill(); selection.fill(using: .copy)
-                NSColor.systemMint.setStroke()
-                let outline = NSBezierPath(rect: selection.insetBy(dx: -0.75,dy: -0.75))
-                outline.lineWidth = 1.5; outline.stroke()
+                CaptureFrame.draw(selection,onDark:true)
             } else if start == nil {
                 if let remembered {
                     let outline = NSBezierPath(rect:remembered)
                     outline.setLineDash([6,4],count:2,phase:0)
                     outline.lineWidth = 2
-                    NSColor.systemMint.setStroke()
+                    NSColor(hex:0x7CE6CC).setStroke()
                     outline.stroke()
                 }
                 hint(guidance + (remembered == nil ? "" : "    ·    ↩ 翻译上次区域"), y: 57)
@@ -284,8 +315,8 @@ final class SelectionView: NSView {
         let x = (selection.isEmpty ? bounds.midX : selection.midX)
         let rect = NSRect(x: max(8,min(bounds.width-size.width-36,x-size.width/2-14)),
                           y: y, width: size.width+28, height: size.height+16)
-        NSColor(white:0.085,alpha:0.9).setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 11,yRadius:11).fill()
+        Palette.overlay.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 12,yRadius:12).fill()
         text.draw(at: rect.origin.applying(.init(translationX:14,y:8)))
     }
 }
@@ -586,7 +617,7 @@ final class PinnedPanel: NSPanel {
         hidesOnDeactivate = false
         acceptsMouseMovedEvents = true
         hasShadow = true
-        backgroundColor = NSColor(hex:0x17323C)
+        backgroundColor = Palette.overlay
         contentView = view
         view.bounds = CGRect(origin:.zero,size:logical)
         view.pinned = true

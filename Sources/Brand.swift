@@ -2,31 +2,44 @@ import AppKit
 
 @MainActor
 enum Brand {
-    // The colored application artwork is intentionally separate from the
-    // single-color status item. macOS tints this template to match the menu bar.
+    // Draw at menu-bar scale so the open corners and strokes remain separate
+    // even at 1x. The system supplies the ink for each menu-bar appearance.
     static let menuIcon: NSImage = {
         let icon = NSImage(size:NSSize(width:20,height:20),flipped:false) { _ in
+            NSColor.black.setFill()
             NSColor.black.setStroke()
-            let rim = NSBezierPath(ovalIn:NSRect(x:1.5,y:5.0,width:13.7,height:13.7))
-            rim.lineWidth = 1.65
-            rim.stroke()
-            let handle = NSBezierPath()
-            handle.lineCapStyle = .round
-            handle.lineWidth = 2.65
-            handle.move(to:NSPoint(x:13.5,y:6.6))
-            handle.line(to:NSPoint(x:18.0,y:2.1))
-            handle.stroke()
+
+            // Rotate one chamfered bracket around the center of the viewfinder.
+            let corner = NSBezierPath()
+            corner.move(to:NSPoint(x:1,y:6.5))
+            corner.line(to:NSPoint(x:1,y:3))
+            corner.line(to:NSPoint(x:3,y:1))
+            corner.line(to:NSPoint(x:6.5,y:1))
+            corner.line(to:NSPoint(x:6.5,y:2.75))
+            corner.line(to:NSPoint(x:3.75,y:2.75))
+            corner.line(to:NSPoint(x:2.75,y:3.75))
+            corner.line(to:NSPoint(x:2.75,y:6.5))
+            corner.close()
+            let turn = AffineTransform(m11:0,m12:1,m21:-1,m22:0,tX:20,tY:0)
+            for _ in 0..<4 {
+                corner.fill()
+                corner.transform(using:turn)
+            }
+
+            // Optical-size 文. Shorten the legs to clear the lower brackets.
             let glyph = NSBezierPath()
-            glyph.lineWidth = 1.25
-            glyph.lineCapStyle = .round
-            glyph.move(to:NSPoint(x:8.05,y:15.9))
-            glyph.line(to:NSPoint(x:8.55,y:15.0))
-            glyph.move(to:NSPoint(x:4.8,y:13.8))
-            glyph.line(to:NSPoint(x:11.9,y:13.8))
-            glyph.move(to:NSPoint(x:10.3,y:13.65))
-            glyph.curve(to:NSPoint(x:5.1,y:8.3),controlPoint1:NSPoint(x:9.7,y:11.25),controlPoint2:NSPoint(x:7.8,y:9.4))
-            glyph.move(to:NSPoint(x:6.35,y:12.7))
-            glyph.curve(to:NSPoint(x:11.65,y:8.3),controlPoint1:NSPoint(x:7.3,y:10.5),controlPoint2:NSPoint(x:9.35,y:9.0))
+            glyph.lineWidth = 1.65
+            glyph.lineCapStyle = .square
+            glyph.move(to:NSPoint(x:9.5,y:14.9))
+            glyph.line(to:NSPoint(x:10.3,y:13.5))
+            glyph.move(to:NSPoint(x:5.5,y:12.5))
+            glyph.line(to:NSPoint(x:14.5,y:12.5))
+            glyph.move(to:NSPoint(x:6.9,y:12))
+            glyph.curve(to:NSPoint(x:14.25,y:5.25),
+                        controlPoint1:NSPoint(x:8.15,y:8.5),controlPoint2:NSPoint(x:10.9,y:6.35))
+            glyph.move(to:NSPoint(x:13.1,y:12))
+            glyph.curve(to:NSPoint(x:5.75,y:5.25),
+                        controlPoint1:NSPoint(x:11.85,y:8.5),controlPoint2:NSPoint(x:9.1,y:6.35))
             glyph.stroke()
             return true
         }

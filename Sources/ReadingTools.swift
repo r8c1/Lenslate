@@ -87,6 +87,14 @@ extension Reading {
 
 enum CopyKind: String, CaseIterable {
     case source = "原文", target = "译文", both = "双语"
+
+    var shortcut: String {
+        switch self {
+        case .source: return "⇧⌘C"
+        case .target: return "⌘C"
+        case .both: return "⌥⌘C"
+        }
+    }
 }
 
 extension Typesetter {
@@ -163,7 +171,7 @@ final class OriginalPreview {
             label.maximumNumberOfLines = 0
             let width = min(440,available.width-28)
             let measured = label.cell!.cellSize(forBounds:CGRect(x:0,y:0,width:width,height:10000))
-            let size = NSSize(width:min(width,ceil(measured.width)+4)+24,height:min(available.height,ceil(measured.height)+18))
+            let size = NSSize(width:min(width,ceil(measured.width)+4)+24,height:min(available.height,ceil(measured.height)+16))
             let cursor = host.convertPoint(toScreen:view.convert(point,to:nil))
             let x = max(available.minX,min(available.maxX-size.width,cursor.x-20))
             let y = cursor.y-size.height-22
@@ -180,8 +188,8 @@ final class OriginalPreview {
             let card = NSView(frame:CGRect(origin:.zero,size:size))
             card.wantsLayer = true
             card.layer?.cornerRadius = 10
-            card.layer?.backgroundColor = NSColor(hex:0x162D36).cgColor
-            label.frame = card.bounds.insetBy(dx:12,dy:9)
+            card.layer?.backgroundColor = Palette.overlay.cgColor
+            label.frame = card.bounds.insetBy(dx:12,dy:8)
             card.addSubview(label)
             tip.contentView = card
             self.panel = tip
@@ -197,7 +205,7 @@ final class OriginalPreview {
 
 @MainActor
 final class ResultBar: NSView {
-    static let size = CGSize(width:414,height:38)
+    static let size = CGSize(width:416,height:38)
     var onCopy: ((CopyKind)->Bool)?
     var onPin: (() -> Void)?
     var onMode: (() -> Void)?
@@ -214,15 +222,15 @@ final class ResultBar: NSView {
         super.init(frame:CGRect(origin:.zero,size:Self.size))
         wantsLayer = true
         layer?.cornerRadius = 12
-        layer?.backgroundColor = NSColor(hex:0x17323C).cgColor
+        layer?.backgroundColor = Palette.overlay.cgColor
         appearance = NSAppearance(named:.darkAqua)
-        var x:CGFloat = 7
+        var x:CGFloat = 8
         func add(_ title:String, _ width:CGFloat, _ help:String, symbol:String? = nil) {
             let b = NSButton(title:title,target:self,action:#selector(act(_:)))
-            b.frame = NSRect(x:x,y:4,width:width,height:30)
+            b.frame = NSRect(x:x,y:5,width:width,height:28)
             b.isBordered = false
             b.font = .systemFont(ofSize:12,weight:.medium)
-            b.contentTintColor = .white
+            b.contentTintColor = NSColor(hex:buttons.count == 1 ? 0x7CE6CC : 0xF0F3F3)
             b.toolTip = help
             b.setAccessibilityLabel(help)
             b.tag = buttons.count
@@ -235,34 +243,38 @@ final class ResultBar: NSView {
             addSubview(b)
             x += width
         }
-        add("复制原文",74,"复制选区原文  ⇧⌘C")
-        add("复制译文",74,"复制已有译文  ⌘C")
-        add("复制双语",74,"逐段复制原文和译文  ⌥⌘C")
-        add("切换",67,"切换双语和仅译文  Tab",symbol:"arrow.left.arrow.right")
+        add("复制原文",72,"复制选区原文  ⇧⌘C")
+        add("复制译文",72,"复制已有译文  ⌘C")
+        add("复制双语",72,"逐段复制原文和译文  ⌥⌘C")
+        let separator = NSBox(frame:NSRect(x:x+4,y:11,width:1,height:16))
+        separator.boxType = .separator
+        addSubview(separator)
+        x += 8
+        add("切换",68,"切换双语和仅译文  Tab",symbol:"arrow.left.arrow.right")
         add(pinned ? "已固定" : "固定",76,pinned ? "按住画面拖动，点关闭或按 Esc 退出" : "固定结果到浮窗  P",
             symbol:pinned ? "pin.fill" : "pin")
         buttons.last?.isEnabled = !pinned
-        add("",35,"关闭  Esc",symbol:"xmark")
+        add("",32,"关闭  Esc",symbol:"xmark")
         detail.frame = CGRect(x:8,y:37,width:Self.size.width-16,height:28)
         detail.target = self
         detail.action = #selector(review)
         detail.isBordered = false
         detail.font = .systemFont(ofSize:12,weight:.medium)
-        detail.contentTintColor = .systemMint
+        detail.contentTintColor = NSColor(hex:0xD4DDDF)
         detail.isHidden = true
         addSubview(detail)
     }
     @objc private func review() { onReview?() }
     func update(_ report:ReadingReport) {
         detail.isHidden = report.issues.isEmpty
-        detail.title = report.summary + "    查看详情 ›"
+        detail.title = report.summary + "    查看详情"
         detail.toolTip = "查看未显示的段落、原文和重试选项  D"
         setFrameSize(CGSize(width:Self.size.width,height:Self.size.height + (hasDetails ? 30 : 0)))
         buttons[1].isEnabled = report.translated > 0
         partial = report.translated < report.total
         resetTitles()
-        for (index,key) in ["⇧⌘C","⌘C","⌥⌘C"].enumerated() {
-            let title = "复制"+CopyKind.allCases[index].rawValue+"  "+key
+        for (index,kind) in CopyKind.allCases.enumerated() {
+            let title = "复制"+kind.rawValue+"  "+kind.shortcut
             let help = title + (hasDetails ? "\n"+report.copyScope : "")
             buttons[index].toolTip = help
             buttons[index].setAccessibilityLabel(help)

@@ -1,9 +1,5 @@
 import SwiftUI
 
-// Use SwiftUI's property wrapper on Command Line Tools builds without the
-// SwiftUIMacros plugin shipped in Xcode.
-private typealias LocalState<Value> = SwiftUI.State<Value>
-
 struct EngineSettings: View {
     @ObservedObject var app: AppModel
     @LocalState private var engine: Engine
@@ -29,18 +25,18 @@ struct EngineSettings: View {
 
     private var title:String {
         switch engine {
-        case .apple: return "在 Mac 上离线翻译"
-        case .deepL: return "用 DeepL 翻译段落"
-        case .ollama: return "连接本机的 Ollama"
-        case .chat: return "连接兼容 Chat Completions 的模型"
+        case .apple: return "本机离线翻译"
+        case .deepL: return "DeepL 翻译"
+        case .ollama: return "本机 Ollama 服务"
+        case .chat: return "兼容 Chat Completions 的接口"
         }
     }
 
     private var detail:String {
         switch engine {
-        case .apple: return "适合快速阅读和处理私人内容。框选、识别和翻译都在本机完成。"
+        case .apple: return "截屏、文字识别和翻译都在这台 Mac 上完成。"
         case .deepL: return "支持 API Free 和 Pro。按段翻译，参考选区内的上下文。"
-        case .ollama: return "请先启动服务，填写已下载的本地模型名。请确认服务不会转发至云端。"
+        case .ollama: return "启动服务并填写已下载的模型名。请确认服务不会将文字转发至云端。"
         case .chat: return "请填写可信服务的完整 HTTPS 接口地址。模型需支持按指令返回 JSON。"
         }
     }
@@ -48,87 +44,41 @@ struct EngineSettings: View {
     private var note:String {
         if engine == .apple {
             if #available(macOS 26.4,*) {
-                return "高质量模式可能更慢。若 Apple 智能不可用，系统会使用标准模型，两次译文可能相同。"
+                return "质量优先可能更慢。若 Apple 智能不可用，两种偏好都会使用标准模型，译文可能相同。"
             }
             return "常用菜单和按钮优先使用本地术语。关闭窗口后仍可用快捷键框选翻译。"
         }
         if engine == .ollama {
-            return "仅向 127.0.0.1:11434 发送选区文字。测试只发送上方例句。"
+            return "仅向 127.0.0.1:11434 发送选区文字。试译只发送上方例句。"
         }
-        return "启用后，将向所选服务发送选区文字，不上传截图。测试只发送上方例句，服务可能计费。密钥仅本次运行有效，重启后恢复 Apple 离线。"
+        return "启用后，将向所选服务发送选区文字，不上传截图。试译只发送上方例句，服务可能计费。密钥仅本次运行有效，重启后恢复 Apple 离线。"
     }
 
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
-                Text("翻译引擎").font(.system(size:20,weight:.bold))
+                Text("翻译引擎").font(.system(size:20,weight:.semibold))
                 Spacer()
-                Text("英语 → 简体中文").foregroundStyle(.secondary)
+                LanguagePair()
             }
             Picker("翻译引擎",selection:$engine) {
                 ForEach(Engine.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().controlSize(.large).frame(maxWidth:.infinity)
-                .disabled(work != nil)
-                .onChange(of:engine) { _,new in
-                    let current = app.route
-                    token = new == current.engine ? current.key : ""
-                    endpoint = new == .chat && new == current.engine ? current.url?.absoluteString ?? "" : ""
-                    name = new == current.engine ? current.model : ""
-                    result = ""
-                }
-            VStack(alignment:.leading,spacing:10) {
-                Label(title,systemImage:engine.icon).font(.system(size:15,weight:.semibold)).foregroundStyle(teal)
-                Text(detail).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                if engine == .apple {
-                    Label(app.languagesReady ? "英中语言包已就绪" : "英中语言包尚未就绪",
-                          systemImage:app.languagesReady ? "checkmark.circle.fill" : "arrow.down.circle")
-                        .foregroundStyle(app.languagesReady ? teal : Color.secondary).padding(.top,8)
-                    if #available(macOS 26.4,*) {
-                        Picker("翻译偏好",selection:$fluent) {
-                            Text("速度优先").tag(false)
-                            Text("质量优先").tag(true)
-                        }.pickerStyle(.segmented).frame(width:260)
-                    }
-                } else {
-                    Grid(alignment:.leading,horizontalSpacing:12,verticalSpacing:9) {
-                        if engine == .chat {
-                            GridRow {
-                                Text("接口地址")
-                                TextField("https://example.com/v1/chat/completions",text:Binding(
-                                    get:{ endpoint },set:{ if endpoint != $0 { token = "" }; endpoint = $0 }))
-                            }
-                        }
-                        if engine == .ollama || engine == .chat {
-                            GridRow {
-                                Text("模型名称")
-                                TextField(engine == .ollama ? "例如 qwen2.5:7b" : "服务商提供的模型 ID",text:$name)
-                            }
-                        }
-                        if engine.cloud {
-                            GridRow {
-                                Text("API 密钥")
-                                SecureField("仅用于本次运行",text:$token)
-                            }
-                        }
-                    }.textFieldStyle(.roundedBorder).controlSize(.large)
-                    if #available(macOS 26,*), app.languagesReady {
-                        Toggle("等待时先显示 Apple 初译",isOn:$preview).toggleStyle(.checkbox)
-                    }
-                }
-            }.disabled(work != nil).padding(16).frame(maxWidth:.infinity,alignment:.leading)
-                .background(.white,in:RoundedRectangle(cornerRadius:12))
-            VStack(alignment:.leading,spacing:7) {
-                Text(Self.sample).font(.system(size:13,weight:.medium))
-                if !result.isEmpty {
-                    Text(result).foregroundStyle(failed ? Color.red : teal).lineLimit(4)
-                        .fixedSize(horizontal:false,vertical:true)
-                } else {
-                    Text(work == nil ? "测试可查看这句英文的译文和耗时。" : "正在试译…").foregroundStyle(.secondary)
-                }
-            }.font(.system(size:12))
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.large).frame(maxWidth:.infinity)
+            .disabled(work != nil)
+            .onChange(of:engine) { _,new in
+                let current = app.route
+                token = new == current.engine ? current.key : ""
+                endpoint = new == .chat && new == current.engine ? current.url?.absoluteString ?? "" : ""
+                name = new == current.engine ? current.model : ""
+                result = ""
+            }
+            configuration
+            sampleResult
             Divider()
-            Text(note).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            HStack {
+            Text(note).font(.system(size:12)).foregroundStyle(Palette.secondary)
+                .lineSpacing(4).fixedSize(horizontal:false,vertical:true)
+            HStack(spacing:8) {
                 if work == nil {
                     Button(compareApple ? "对比试译" : "测试翻译") { test() }
                         .disabled(engine == .apple && !canTestApple)
@@ -139,15 +89,82 @@ struct EngineSettings: View {
                 Spacer()
                 Button("取消") { cancel(); app.editingEngine = false }.keyboardShortcut(.cancelAction)
                 Button(engine.cloud ? "启用云端翻译" : "启用此引擎") { apply() }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(work != nil)
-            }.controlSize(.large)
+                    .buttonStyle(LensButton(.primary)).keyboardShortcut(.defaultAction).disabled(work != nil)
+            }.buttonStyle(LensButton())
         }
         .onChange(of:endpoint) { result = "" }
         .onChange(of:token) { result = "" }
         .onChange(of:name) { result = "" }
         .onDisappear { cancel() }
-        .padding(24).frame(width:536)
-        .tint(teal).background(Color(nsColor:NSColor(hex:0xF5F8F8))).environment(\.colorScheme,.light)
+        .padding(24).frame(width:552)
+        .foregroundStyle(Palette.ink).tint(Palette.accent).background(Palette.background)
+    }
+
+    private var configuration: some View {
+        VStack(alignment:.leading,spacing:12) {
+            VStack(alignment:.leading,spacing:4) {
+                Label(title,systemImage:engine.icon).font(.system(size:15,weight:.semibold))
+                Text(detail).font(.system(size:13)).foregroundStyle(Palette.secondary)
+                    .lineSpacing(4).fixedSize(horizontal:false,vertical:true)
+            }
+            Divider()
+            if engine == .apple {
+                HStack(spacing:8) {
+                    Label(app.languagesReady ? "英中语言包已就绪" : "英中语言包未就绪",
+                          systemImage:app.languagesReady ? "checkmark.circle" : "arrow.down.circle")
+                        .foregroundStyle(app.languagesReady ? Palette.secondary : Palette.warning)
+                    Spacer(minLength:0)
+                    if #available(macOS 26.4,*) {
+                        Picker("翻译偏好",selection:$fluent) {
+                            Text("速度优先").tag(false)
+                            Text("质量优先").tag(true)
+                        }.pickerStyle(.segmented).fixedSize()
+                    }
+                }
+            } else {
+                Grid(alignment:.leading,horizontalSpacing:12,verticalSpacing:12) {
+                    if engine == .chat {
+                        GridRow {
+                            Text("接口地址")
+                            TextField("https://example.com/v1/chat/completions",text:Binding(
+                                get:{ endpoint },set:{ if endpoint != $0 { token = "" }; endpoint = $0 }))
+                        }
+                    }
+                    if engine == .ollama || engine == .chat {
+                        GridRow {
+                            Text("模型名称")
+                            TextField(engine == .ollama ? "例如 qwen2.5:7b" : "服务商提供的模型 ID",text:$name)
+                        }
+                    }
+                    if engine.cloud {
+                        GridRow {
+                            Text("API 密钥")
+                            SecureField("仅用于本次运行",text:$token)
+                        }
+                    }
+                }.textFieldStyle(.roundedBorder).controlSize(.large)
+                if #available(macOS 26,*), app.languagesReady {
+                    Toggle("等待时先显示 Apple 初译",isOn:$preview).toggleStyle(.checkbox)
+                }
+            }
+        }
+        .disabled(work != nil).padding(16).frame(maxWidth:.infinity,alignment:.leading)
+        .paperPanel()
+    }
+
+    private var sampleResult: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("试译").font(.system(size:14,weight:.semibold))
+            Text(Self.sample).font(.system(size:14)).foregroundStyle(Palette.secondary)
+            if !result.isEmpty {
+                Text(result).foregroundStyle(failed ? Palette.warning : Palette.accent)
+                    .monospacedDigit().lineSpacing(4).lineLimit(4)
+                    .fixedSize(horizontal:false,vertical:true)
+            } else {
+                Text(work == nil ? "试译后可查看中文译文和耗时。" : "正在试译…")
+                    .foregroundStyle(Palette.muted)
+            }
+        }.font(.system(size:13))
     }
 
     private var canTestApple:Bool {

@@ -100,7 +100,7 @@ HTML
 <p>从「应用程序」打开译镜，拖选首页示例中的英文即可试译。</p>
 <p>在其他应用中选中英文，默认按 <b>Option + D</b> 划词翻译。若快捷键冲突，可在首页更改。</p>
 <p>默认按 <b>Option + Shift + T</b> 框选英文。按 Tab 切换双语，按住空格查看原文，按 Esc 退出。</p>
-<p>关闭主窗口后，点击菜单栏中的放大镜图标即可重新打开译镜。</p></body></html>
+<p>关闭主窗口后，点击菜单栏中带“文”字的取景框图标即可重新打开译镜。</p></body></html>
 HTML
     product=(productbuild)
     if [[ "$profile" == developer-id ]]; then

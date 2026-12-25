@@ -108,42 +108,44 @@ struct ReviewContent: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text(report.summary).font(.system(size:13,weight:.semibold)).lineLimit(2)
+                Text(report.summary).font(.system(size:14,weight:.semibold)).monospacedDigit().lineLimit(2)
                 Spacer()
-                Button("关闭",action:close).keyboardShortcut(.cancelAction)
+                Button("关闭",action:close).buttonStyle(LensButton(.quiet,compact:true)).keyboardShortcut(.cancelAction)
             }
+            Divider()
             ScrollView {
-                LazyVStack(alignment:.leading,spacing:14) {
+                LazyVStack(alignment:.leading,spacing:12) {
                     ForEach(report.issues) { entry in
-                        VStack(alignment:.leading,spacing:5) {
+                        VStack(alignment:.leading,spacing:8) {
                             HStack {
                                 Text(entry.status).font(.system(size:12,weight:.medium))
-                                    .foregroundStyle(entry.needsRetry ? Color.orange : Color.secondary)
+                                    .foregroundStyle(entry.needsRetry ? Palette.warning : Palette.secondary)
                                 Spacer()
                                 if entry.needsRetry, routeName != nil {
                                     Button(busy == entry.id ? "重试中…" : "重试本段") { retry(entry.id) }
-                                        .disabled(busy != nil)
+                                        .buttonStyle(LensButton(.secondary,compact:true)).disabled(busy != nil)
                                 }
                             }
-                            Text(verbatim:entry.source).foregroundStyle(.secondary)
+                            Text(verbatim:entry.source).font(.system(size:14)).lineSpacing(4).foregroundStyle(Palette.secondary)
                             if let text = entry.translation {
-                                Text(verbatim:text).font(.system(size:15,weight:.medium))
+                                Text(verbatim:text).font(.system(size:16,weight:.medium)).lineSpacing(4)
                             }
                             if let reason = entry.failure {
-                                Text(reason).font(.callout).foregroundStyle(.orange)
+                                Text(reason).font(.system(size:13)).foregroundStyle(Palette.secondary)
                             }
                         }.fixedSize(horizontal:false,vertical:true)
                         Divider()
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,8)
             }
+            Divider()
             if report.issues.contains(where:\.needsRetry) {
                 Text(routeName.map { "重试只将该段交给 \($0) 翻译。" } ?? "引擎配置已变更，请重新框选。")
                     .font(.callout)
             }
-            Text(report.copyScope).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-        }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(Color(nsColor:.windowBackgroundColor))
+            Text(report.copyScope).font(.system(size:12)).lineSpacing(4).foregroundStyle(Palette.muted).fixedSize(horizontal:false,vertical:true)
+        }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity)
+            .foregroundStyle(Palette.ink).tint(Palette.accent).background(Palette.paper)
     }
 }
 

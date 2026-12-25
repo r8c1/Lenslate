@@ -48,44 +48,57 @@ struct ShortcutSettings: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
-                Text(app.shortcutAction.title+"快捷键").font(.system(size:20,weight:.bold))
+                Text(app.shortcutAction.title+"快捷键").font(.system(size:20,weight:.semibold))
                 Spacer()
-                Text(app.draftShortcut.display).font(.system(size:17,weight:.semibold)).foregroundStyle(teal)
+                Keycaps(keys:app.draftShortcut.display)
             }
-            Text("选择修饰键和一个字母或数字。建议使用两个修饰键，避免与常用命令冲突。")
-                .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            HStack(spacing:6) {
-                Toggle("⌃ Control",isOn:$app.draftShortcut.control)
-                Toggle("⌥ Option",isOn:$app.draftShortcut.option)
-                Toggle("⇧ Shift",isOn:$app.draftShortcut.shift)
-                Toggle("⌘ Command",isOn:$app.draftShortcut.command)
-                Picker("按键",selection:$app.draftShortcut.key) {
-                    ForEach(Shortcut.keys,id:\.self) { Text($0).tag($0) }
-                }.labelsHidden().frame(width:60)
-            }.toggleStyle(.button).controlSize(.large)
-            if !app.draftShortcut.valid {
-                Text("至少选择 Control、Option 或 Command 中的一个。").foregroundStyle(.orange)
-            } else if !app.shortcutError.isEmpty {
-                Text(app.shortcutError).foregroundStyle(.red)
+            VStack(alignment:.leading,spacing:12) {
+                Text("选择修饰键和一个字母或数字。建议用两个修饰键，避免与常用命令冲突。")
+                    .foregroundStyle(Palette.secondary).fixedSize(horizontal:false,vertical:true)
+                HStack(spacing:16) {
+                    Toggle("⌃ Control",isOn:$app.draftShortcut.control)
+                    Toggle("⌥ Option",isOn:$app.draftShortcut.option)
+                    Toggle("⇧ Shift",isOn:$app.draftShortcut.shift)
+                    Toggle("⌘ Command",isOn:$app.draftShortcut.command)
+                    Spacer(minLength:0)
+                    Picker("按键",selection:$app.draftShortcut.key) {
+                        ForEach(Shortcut.keys,id:\.self) { Text($0).tag($0) }
+                    }.labelsHidden().frame(width:64)
+                }.toggleStyle(.checkbox).fixedSize(horizontal:false,vertical:true)
+                if !app.draftShortcut.valid {
+                    Text("至少选择 Control、Option 或 Command 中的一个。").foregroundStyle(Palette.warning)
+                } else if !app.shortcutError.isEmpty {
+                    Text(app.shortcutError).foregroundStyle(Palette.warning)
+                }
+            }.padding(16).paperPanel()
+            if app.shortcutAction == .capture {
+                HStack(spacing:8) {
+                    Keycaps(keys:"P")
+                    Text("固定译文")
+                    Keycaps(keys:"⌘ C").padding(.leading,8)
+                    Text("复制译文")
+                    Keycaps(keys:"回车").padding(.leading,8)
+                    Text("下次框选时复用上次选区")
+                }.foregroundStyle(Palette.secondary)
+            } else {
+                Text("在其他应用中选中英文，再按划词快捷键。首次使用需要允许辅助功能。")
+                    .foregroundStyle(Palette.secondary)
             }
             Divider()
-            Text(app.shortcutAction == .capture ? "框选后可按 P 固定，按 ⌘C 复制译文。下次框选时按回车可翻译上次区域。" :
-                 "先在其他应用选中英文，再按划词快捷键。首次使用需要允许辅助功能。")
-                .font(.system(size:12)).foregroundStyle(.secondary)
-            HStack {
+            HStack(spacing:8) {
                 Button("恢复默认") { app.draftShortcut = app.shortcutAction.initial }
                 Spacer()
                 Button("取消") { app.editingShortcut = false }.keyboardShortcut(.cancelAction)
                 Button("保存快捷键") { app.changeShortcut?(app.shortcutAction,app.draftShortcut) }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .buttonStyle(LensButton(.primary)).keyboardShortcut(.defaultAction)
                     .disabled(!app.draftShortcut.valid)
-            }.controlSize(.large)
-        }.padding(24).frame(width:564)
-            .onChange(of:app.draftShortcut) { app.shortcutError = "" }
-            .tint(teal).background(Color(nsColor:NSColor(hex:0xF5F8F8))).environment(\.colorScheme,.light)
+            }.buttonStyle(LensButton())
+        }
+        .padding(24).frame(width:576).font(.system(size:13))
+        .onChange(of:app.draftShortcut) { app.shortcutError = "" }
+        .foregroundStyle(Palette.ink).tint(Palette.accent).background(Palette.background)
     }
 }
-
 
 // Install the replacement first so a failed registration cannot break an
 // existing shortcut. Ignore queued events from registrations that were retired.

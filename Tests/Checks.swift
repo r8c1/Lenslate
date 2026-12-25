@@ -43,7 +43,10 @@ import Translation
         let sample = PracticeView(frame:page)
         let window = NSWindow(contentRect:page,styleMask:.borderless,backing:.buffered,defer:false)
         window.contentView = sample
-        let original = try image(sample,named:"practice")
+        _ = try image(sample,named:"practice")
+        // OCR and pinned results use the unmarked document, without the
+        // view's drag hint. Exercise the same path as a live practice session.
+        let original = sample.sampleImage()
         func mouse(_ type: NSEvent.EventType, x:Int,y:Int) -> NSEvent {
             NSEvent.mouseEvent(with:type,location:NSPoint(x:x,y:284-y),modifierFlags:[],timestamp:0,
                                windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
@@ -67,11 +70,7 @@ import Translation
         assert(!sample.peek)
         sample.keyDown(with:key(53))
         assert(sample.chosen.isEmpty)
-        let model = AppModel()
-        let home = NSHostingView(rootView:HomeView(app:model))
-        let container = NSWindow(contentRect:NSRect(origin:.zero,size:home.fittingSize),styleMask:.borderless,backing:.buffered,defer:false)
-        container.contentView = home
-        _ = try image(home,named:"home")
+        try checkHome()
         let blocks = sample.lines.map { Paragraph(lines: [$0]) }
         let translations = Dictionary(uniqueKeysWithValues:sample.pairs.enumerated().map { ($0.offset,$0.element.1) })
         let reading = Reading(size:page.size,segments:blocks,otherText:[],pixels:Pixels(original,size:page.size))
@@ -202,6 +201,44 @@ import Translation
 }
 
 extension Checks {
+    @MainActor static func checkHome() throws {
+        let model = AppModel()
+        assert(model.example == .sky)
+        func render(_ name:String, dark:Bool = false) throws {
+            let home = NSHostingView(rootView:HomeView(app:model))
+            let window = NSWindow(contentRect:NSRect(origin:.zero,size:home.fittingSize),
+                                  styleMask:.borderless,backing:.buffered,defer:false)
+            window.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
+            window.contentView = home
+            home.layoutSubtreeIfNeeded()
+            guard let sample = model.practiceView else { preconditionFailure("No practice page") }
+            if model.practicing { sample.chosen = IndexSet(integersIn:1...3) }
+            _ = try image(home,named:name)
+            assert(sample.bounds.size == Example.size)
+            assert(sample.prefersDarkPaper == dark)
+            if dark {
+                sample.chosen = IndexSet(integersIn:1...3)
+                sample.prefersDarkPaper = false
+                for mode in Mode.allCases {
+                    let paints = sample.readingResult!.plan(mode)
+                    assert(paints.count == 3 && paints.allSatisfy { $0.fill.redComponent < 0.25 })
+                }
+                sample.resetReading()
+                sample.chosen = IndexSet(integer:1)
+                assert(sample.readingResult!.plan(.replace).first!.fill.redComponent > 0.9)
+            }
+        }
+        try render("home")
+        model.practicing = true
+        try render("home-practice")
+        model.practicing = false
+        model.hasPermission = true
+        model.accessibilityReady = true
+        model.languagesReady = true
+        try render("home-ready")
+        try render("home-dark",dark:true)
+    }
+
     @MainActor static func checkBrand() throws {
         let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
         let data = try Data(contentsOf:root.appendingPathComponent("Resources/Info.plist"))
