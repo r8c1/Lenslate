@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>译镜 Lenslate — Mac 划词翻译与原位双语对照</title>
-  <meta name="description" content="在 Mac 上选中英文按 ⌥D 查看中文，或按 ⌥⇧T 框选图片、PDF 和软件界面，在原处阅读双语。默认使用 Apple 离线翻译。">
+  <title>译镜 Lenslate — Mac 输入翻译、划词与框选翻译</title>
+  <meta name="description" content="按 ⌥⇧I 输入中文并复制英文，按 ⌥D 翻译选中文字，按 ⌥⇧T 框选图片和 PDF，在原处阅读双语。支持多种语言，默认使用 Apple 离线翻译。">
   <meta name="theme-color" content="#deeeff">
   <link rel="canonical" href="https://r8c1.github.io/Lenslate/">
   <link rel="icon" href="assets/lenslate.png">
   <link rel="apple-touch-icon" href="assets/lenslate.png">
-  <meta property="og:title" content="译镜 Lenslate · 划词翻译与原位双语对照">
-  <meta property="og:description" content="在 Mac 上选中英文按 ⌥D 看译文，遇到图片和扫描件也能框选翻译。">
+  <meta property="og:title" content="译镜 Lenslate · Mac 输入、划词与框选翻译">
+  <meta property="og:description" content="在 Mac 上按 ⌥⇧I 输入中文、复制英文。选中文字就能查译文，图片、扫描件也能框选读双语。">
   <meta property="og:url" content="https://r8c1.github.io/Lenslate/">
-  <meta property="og:image" content="https://r8c1.github.io/Lenslate/assets/alps.jpg">
+  <meta property="og:image" content="https://r8c1.github.io/Lenslate/assets/input-translation.png">
   <link rel="preload" href="assets/alps.jpg" as="image">
   <script>
     if (!location.hash && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -21,7 +21,7 @@
       setTimeout(() => document.documentElement.classList.remove('starting'), 2200);
     }
   </script>
-  <link rel="stylesheet" href="site.css?v=2">
+  <link rel="stylesheet" href="site.css?v=3">
   <script src="site.js?v=2" defer></script>
   <script src="opening.js?v=2" defer></script>
 </head>
@@ -45,7 +45,7 @@
     <div class="nav wrap">
       <a href="#top" class="brand"><img src="assets/lenslate.png" alt="" width="46" height="46"><b>译镜</b><span>Lenslate</span></a>
       <nav aria-label="主导航" id="links">
-        <a href="#demo">交互演示</a><a href="#keys">快捷操作</a><a href="#engines">翻译引擎</a><a href="#faq">常见问题</a>
+        <a href="#input">输入翻译</a><a href="#keys">快捷操作</a><a href="#engines">翻译引擎</a><a href="#faq">常见问题</a>
       </nav>
       <div class="nav-end">
         <button type="button" id="opening" hidden><svg><use href="#replay-icon"/></svg><span>重播开场</span></button>
@@ -59,7 +59,7 @@
       <div class="scenery" aria-hidden="true"></div>
       <div class="pitch">
         <h1 id="headline"><span class="line"><span class="marked">框选<i></i><i></i><i></i><i></i></span>即译，原位对照</span></h1>
-        <p>选中英文按 ⌥D，在浮窗里读中文。图片和扫描件也能框选翻译。</p>
+        <p>按 ⌥⇧I 输入中文、复制英文。读外文时，划词查句子，框选看双语。</p>
         <div class="actions">
           <a class="button primary" href="#download"><svg><use href="#apple"/></svg>下载 macOS 版</a>
           <a class="button ghost" href="#demo" id="try"><svg><use href="#select"/></svg>试试框选</a>
@@ -111,13 +111,25 @@
       </div>
     </section>
 
+    <section id="input" class="input-showcase wrap rise" aria-labelledby="input-title">
+      <div>
+        <h2 id="input-title">输入中文，<br>复制英文。</h2>
+        <p>回邮件时按 <strong>⌥⇧I</strong>，光标就会落在译镜的输入框里。写好中文，按 <strong>⌘ 回车</strong> 翻译。对照原文读一遍，再点「复制英文」。</p>
+        <p>点语言名称可搜索其他语种，点 ⇄ 交换方向。输入、划词和框选共用你的选择。</p>
+      </div>
+      <a href="assets/input-translation.png" aria-label="查看输入翻译界面大图">
+        <img src="assets/input-translation.png" alt="译镜将两段中文会议通知翻译为英文，右下角可复制英文" width="1648" height="1000" loading="lazy">
+      </a>
+    </section>
+
     <section class="shortcuts wrap rise" id="keys" aria-labelledby="key-title">
       <div class="key-info">
         <h2 id="key-title">手不离键盘，<br>眼不离原文。</h2>
-        <p>选中英文看简译，框选画面读双语。</p>
+        <p>点击下方快捷键查看用法。输入、划词和框选的组合键都可以在译镜首页修改。</p>
         <div class="key-list" role="group" aria-label="查看快捷键用法">
-          <button type="button" aria-pressed="true" data-keys="⌥ D" data-caption="选中英文，按下快捷键查看译文。拖动标题栏可移动浮窗，长文可以展开阅读。"><span>划词翻译</span><kbd>⌥ D</kbd></button>
-          <button type="button" aria-pressed="false" data-keys="⌥ ⇧ T" data-caption="按下快捷键，拖选任意一段英文，松手后在原处看译文。"><span>框选翻译</span><kbd>⌥ ⇧ T</kbd></button>
+          <button type="button" aria-pressed="true" data-keys="⌥ ⇧ I" data-caption="唤起译镜并聚焦输入框。按回车换行，按 ⌘ 回车翻译。"><span>输入翻译</span><kbd>⌥ ⇧ I</kbd></button>
+          <button type="button" aria-pressed="false" data-keys="⌥ D" data-caption="选中文字，按下快捷键查看译文。拖动标题栏可移动浮窗，长文可以展开阅读。"><span>划词翻译</span><kbd>⌥ D</kbd></button>
+          <button type="button" aria-pressed="false" data-keys="⌥ ⇧ T" data-caption="按下快捷键，拖选屏幕上的文字，松手后在原处看译文。"><span>框选翻译</span><kbd>⌥ ⇧ T</kbd></button>
           <button type="button" aria-pressed="false" data-keys="Tab" data-caption="在双语对照和仅译文之间切换。译文直接复用，无需再次等待。"><span>切换双语</span><kbd>Tab</kbd></button>
           <button type="button" aria-pressed="false" data-keys="Space" data-caption="按住空格，看一眼底下的原画面。松开后，回到刚才的译文。"><span>暂看原文</span><kbd>空格</kbd></button>
           <button type="button" aria-pressed="false" data-keys="P" data-caption="将划词或框选结果固定在可拖动的浮窗里，切到别的应用也能对照。"><span>固定译文</span><kbd>P</kbd></button>
@@ -125,20 +137,20 @@
         </div>
       </div>
       <div class="keyboard">
-        <div class="caps" aria-hidden="true"><kbd>⌥</kbd><kbd>D</kbd></div>
-        <p id="key-caption" aria-live="polite">选中英文，按下快捷键查看译文。拖动标题栏可移动浮窗，长文可以展开阅读。</p>
+        <div class="caps" aria-hidden="true"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>I</kbd></div>
+        <p id="key-caption" aria-live="polite">唤起译镜并聚焦输入框。按回车换行，按 ⌘ 回车翻译。</p>
       </div>
     </section>
 
     <section id="engines" class="engines rise" aria-labelledby="engine-title">
       <div class="wrap">
         <div>
-          <h2 id="engine-title">同一段英文，<br>换个引擎试试。</h2>
+          <h2 id="engine-title">同一段原文，<br>换个引擎试试。</h2>
           <p>默认使用 Apple 离线翻译。想比较译法和耗时，可以在应用里用同一句话试译，再选择喜欢的引擎。</p>
           <a href="https://github.com/r8c1/Lenslate#比较翻译质量和速度" class="more">查看配置方法 <svg><use href="#out"/></svg></a>
         </div>
         <dl>
-          <dt>Apple 离线</dt><dd>装好英中语言包，在 Mac 上完成识别和翻译。</dd>
+          <dt>Apple 离线</dt><dd>按需下载语言包，在 Mac 上完成识别和翻译。</dd>
           <dt>DeepL</dt><dd>填入自己的 API 密钥，结合上下文翻译短句。</dd>
           <dt>Ollama</dt><dd>连接本机运行的语言模型，使用你下载的模型翻译。</dd>
           <dt>自定义模型</dt><dd>连接兼容 Chat Completions 的 HTTPS 服务。</dd>
@@ -149,13 +161,14 @@
     <section id="faq" class="faq wrap rise" aria-labelledby="faq-title">
       <h2 id="faq-title">常见问题</h2>
       <div>
-        <details><summary>划词和框选怎么选？</summary><p>译镜支持英语译为简体中文。在网页、文稿或带文字层的 PDF 中选中英文，按 ⌥D 查看原文和译文。图片、扫描件或无法取词的界面可以按 ⌥⇧T 手动框选，在原处看双语对照。两种方式都不会改动原文件。</p></details>
-        <details><summary>安装后在哪里打开译镜？</summary><p>从访达的「应用程序」打开译镜。使用 DMG 安装时，请先将译镜拖进「应用程序」，再推出磁盘映像。主窗口打开时，程序坞会显示译镜图标。关闭主窗口后，点击菜单栏中带“文”字的译镜图标，选择「打开译镜」即可返回。</p></details>
+        <details><summary>可以翻译哪些语言？</summary><p>首次安装默认从简体中文译为英语。点首页的语言名称，按中文名、当地名称或语言代码搜索。Apple 离线的可选语言取决于这台 Mac 的系统翻译服务，其他引擎以服务或模型支持的语言为准。标有「不可框选」的语言仍可用于输入和划词。</p></details>
+        <details><summary>划词和框选怎么选？</summary><p>在网页、文稿或带文字层的 PDF 中选中文字，按 ⌥D 查看原文和译文。图片、扫描件或无法选中文字的界面可以按 ⌥⇧T 框选，在原处看双语对照。两种方式都不会改动原文件。</p></details>
+        <details><summary>安装后在哪里打开译镜？</summary><p>使用 DMG 安装时，先将译镜拖进「应用程序」，再推出磁盘映像。从「应用程序」打开译镜，默认进入输入翻译。关闭主窗口后，按 ⌥⇧I 或点击菜单栏中带字母 A 的双层方框图标即可返回。</p></details>
         <details><summary>怎样更新译镜？</summary><p>0.4.2 及更早版本需要先从本页手动安装一次新版。自 0.4.3 起，译镜运行时默认每天检查一次更新。也可以点击菜单栏中的译镜图标，选择「检查更新…」或关闭自动检查。发现新版后，先看更新说明，再决定安装、稍后提醒或跳过。安装会重启应用，请先保存需要的译文。</p></details>
-        <details><summary>首次使用要准备什么？</summary><p>默认的 Apple 离线翻译需要英中语言包，可从首页下载。首次划词时，在「系统设置 → 隐私与安全性 → 辅助功能」中允许译镜，回到原应用重新选词。划词无需录屏权限。跨应用框选单独使用录屏权限，两项功能可独立使用。</p></details>
-        <details><summary>截图和文字会发送到哪里？</summary><p>默认使用 Apple 本机翻译。只有主动触发划词时，译镜才会读取当前选中文字。使用其他引擎划词时，每次都会先显示发送地址和选中文字，确认后才发送。框选时截图留在本机，待译文字会交给所选引擎。外部服务可能收费，处理敏感内容前请切回 Apple 离线。</p></details>
-        <details><summary>如何复制结果或查看对应的原文？</summary><p>划词浮窗会同时显示原文和译文。框选时，将鼠标悬停在中文上可查看对应的英文。按 ⌘C 复制译文，⇧⌘C 复制原文，⌥⌘C 复制逐段双语。若有译文放不下，可按 D 查看详情。按 Esc 关闭。</p></details>
-        <details><summary>快捷键冲突了怎么办？</summary><p>点击菜单栏中的译镜图标，选择「自定义划词快捷键」或「自定义框选快捷键」。两组按键可分别设置，注册失败会保留原来的设置。升级时会保留已有的框选快捷键。</p></details>
+        <details><summary>首次使用要准备什么？</summary><p>使用 Apple 离线时，按首页提示下载所选语言包。输入翻译和框选练习无需录屏或辅助功能权限。跨应用划词需要辅助功能，框选需要录屏。点击首页右下角的「权限设置」按需开启。</p></details>
+        <details><summary>截图和文字会发送到哪里？</summary><p>默认使用 Apple 离线翻译，截图始终留在本机。切换到其他引擎后，输入的文字只在你点击「翻译」或按 ⌘ 回车时发送。划词时先显示发送地址和选中文字，确认后才发送。框选和练习会直接把待译文字交给所选引擎。处理敏感内容前请切回 Apple 离线。</p></details>
+        <details><summary>如何复制结果或查看对应的原文？</summary><p>划词浮窗会同时显示原文和译文。框选时，将鼠标悬停在译文上可查看对应的原文。按 ⌘C 复制译文，⇧⌘C 复制原文，⌥⌘C 复制逐段双语。若有译文放不下，可按 D 查看详情。按 Esc 关闭。</p></details>
+        <details><summary>快捷键冲突了怎么办？</summary><p>点击首页底部对应的快捷键，或从菜单栏选择自定义快捷键。输入翻译、划词翻译和框选翻译可分别改键。如果新组合已被占用，译镜会保留原来的设置。</p></details>
       </div>
     </section>
 

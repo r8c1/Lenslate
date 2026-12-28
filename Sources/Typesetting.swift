@@ -175,13 +175,13 @@ struct PageLayout {
             placed[mode]?[i] = nil
         }
         for (i,segment) in reading.segments.enumerated() {
-            guard let chinese = typesetter.translations[i], !chinese.isEmpty,
+            guard let translation = typesetter.translations[i], !translation.isEmpty,
                   finished[mode]?[i] == nil else { continue }
-            finished[mode,default:[:]][i] = chinese
+            finished[mode,default:[:]][i] = translation
             let context = LayoutContext(reading:reading,segment:segment,
                 neighbors:obstacles.enumerated().compactMap { $0.offset == i ? nil : $0.element },
                 occupied:placed[mode,default:[:]].values.map(\.bounds))
-            if var item = context.layout(chinese,mode:mode) {
+            if var item = context.layout(translation,mode:mode) {
                 item.segmentID = i
                 placed[mode,default:[:]][i] = item
             }
@@ -236,19 +236,19 @@ private struct LayoutContext {
     func free(_ r: CGRect) -> Bool {
         clear(r,margin:1) && blank(r)
     }
-    func layout(_ chinese: String, mode: Mode) -> Paint? {
+    func layout(_ translation: String, mode: Mode) -> Paint? {
         guard src.width >= 5, reading.bounds.intersects(src) else { return nil }
-        if mode == .bilingual, let inline = insert(chinese) {
+        if mode == .bilingual, let inline = insert(translation) {
             return Paint(mask:nil,fill:base,runs:[inline])
         }
         guard let cell = textCell() else { return nil }
         // Never erase a graphic or a neighboring column in a ragged paragraph.
         if multi, reading.pixels != nil, !isTextBlock() { return nil }
         var runs: [TextRun] = []
-        if mode == .bilingual { runs = paired(chinese,in:cell) }
+        if mode == .bilingual { runs = paired(translation,in:cell) }
         if runs.isEmpty {
             for z in stride(from:font,through:CGFloat(10),by:-1) where cell.width >= z {
-                let value = TextRun.make(chinese,color:fg,size:z,width:cell.width,at:cell.origin)
+                let value = TextRun.make(translation,color:fg,size:z,width:cell.width,at:cell.origin)
                 guard value.box.height <= cell.height else { continue }
                 let y = max(cell.minY,min(cell.maxY-value.box.height,src.midY-value.box.height/2))
                 runs = [value.moved(y:y)]
@@ -265,8 +265,15 @@ private struct LayoutContext {
     // An isolated control or title reads better on one line. For body prose,
     // leave a small gap to the next original paragraph and prefer a full line.
     private func insert(_ text: String) -> TextRun? {
-        let isLabel = !multi && (segment.text.count <= 28 || InterfaceEnglish.lookup(segment) != nil)
-        let belowWidth = min(reading.size.width-src.minX,src.width+min(multi ? 6 : 80,src.width*0.34))
+        let compact = reading.direction.source.compact
+        let isLabel = !multi && (compact ?
+            segment.text.count <= 12 && !"。！？".contains(segment.text.last ?? "。") :
+            segment.text.count <= 28 || (reading.direction.source.code == "en" && InterfaceEnglish.lookup(segment) != nil))
+        let normalWidth = src.width+min(multi ? 6 : 80,src.width*0.34)
+        let available = reading.size.width-src.minX
+        // Try a wider line before reducing the font. The entire run must
+        // still be clear of glyphs, dividers and adjacent columns.
+        let expandedWidth = compact ? src.width + min(240,src.width*1.25) : normalWidth
         let initial = min(font, isLabel ? 17 : 22)
         for z in stride(from:initial,through:max(11,initial-4),by:-1) {
             let attr: [NSAttributedString.Key:Any] = [.font:NSFont.systemFont(ofSize:z,weight:.medium)]
@@ -275,7 +282,13 @@ private struct LayoutContext {
             let under = CGPoint(x:src.minX,y:src.maxY+max(2,z*0.16))
             for side in (isLabel ? [true,false] : [false,true]) {
                 let origin = side ? right : under
-                let width = side ? natural : min(natural,belowWidth)
+                let width = side ? natural : min(natural,normalWidth,available)
+                let wide = min(natural,expandedWidth,available)
+                if !side, wide > width {
+                    let run = TextRun.make(text,color:accent,size:z,width:wide,at:origin,spacing:1)
+                    if clear(run.box,margin:max(3,z*0.33)), blank(run.box),
+                       reading.pixels?.crossesDivider(run.box) != true { return run }
+                }
                 guard width >= z, origin.x + width <= reading.size.width + 0.01,
                       origin.y + z <= reading.size.height else { continue }
                 var run = TextRun.make(text,color:accent,size:z,width:width,at:origin,spacing:1)
@@ -320,10 +333,13 @@ private struct LayoutContext {
         }
         let rightEdge = neighbors.filter { $0.minX >= src.maxX && $0.minY < cell.maxY && $0.maxY > cell.minY }
             .map(\.minX).min() ?? reading.size.width
-        let room = min(rightEdge-src.maxX-4, min(multi ? 14 : 72,src.width*0.5))
-        if room > 3 {
+        let normal = min(multi ? 14 : 72,src.width*0.5)
+        let widths = reading.direction.source.compact ? [min(240,src.width*1.25),normal] : [normal]
+        for width in widths {
+            let room = min(rightEdge-src.maxX-4,width)
+            guard room > 3 else { continue }
             let gap = CGRect(x:src.maxX+1,y:cell.minY,width:room-1,height:cell.height)
-            if free(gap) { cell = cell.union(gap) }
+            if free(gap), reading.pixels?.crossesDivider(gap) != true { cell = cell.union(gap); break }
         }
         return clear(cell) ? cell : src
     }
@@ -336,7 +352,7 @@ private struct LayoutContext {
         return true
     }
 
-    private func paired(_ chinese:String,in cell:CGRect) -> [TextRun] {
+    private func paired(_ translation:String,in cell:CGRect) -> [TextRun] {
         if !multi, cell.width > 50, cell.height < 34 {
             // One-line actions can keep both labels by sharing a small cell.
             for z in stride(from:min(font,15),through:CGFloat(11),by:-0.5) {
@@ -345,7 +361,7 @@ private struct LayoutContext {
                 guard other >= z else { continue }
                 let a = TextRun.make(segment.text,color:fg,size:z,width:w,at:cell.origin,original:true)
                 let pt = CGPoint(x:cell.minX+w+6,y:cell.minY)
-                let b = TextRun.make(chinese,color:accent,size:z,width:other,at:pt)
+                let b = TextRun.make(translation,color:accent,size:z,width:other,at:pt)
                 guard max(a.box.height,b.box.height) <= min(cell.height,z*1.75) else { continue }
                 return [a,b].map { $0.moved(y:max(cell.minY,min(cell.maxY-$0.box.height,src.midY-$0.box.height/2))) }
             }
@@ -357,7 +373,7 @@ private struct LayoutContext {
             let a = TextRun.make(segment.text,color:fg,size:z,width:cell.width,at:cell.origin,original:true,spacing:lineGap)
             let gap: CGFloat = z >= 12 ? 3 : 2
             if a.box.height + gap + 12 > cell.height { continue }
-            let b = TextRun.make(chinese,color:accent,size:max(11,z-0.5),width:cell.width,at:cell.origin,spacing:lineGap)
+            let b = TextRun.make(translation,color:accent,size:max(11,z-0.5),width:cell.width,at:cell.origin,spacing:lineGap)
             let height = a.box.height+gap+b.box.height
             guard height <= cell.height else { continue }
             let y = max(cell.minY,min(cell.maxY-height,src.minY))

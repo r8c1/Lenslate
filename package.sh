@@ -88,19 +88,19 @@ XML
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">
 <style>body{font:14px -apple-system,sans-serif;line-height:1.6}h2{font-size:21px}</style></head>
 <body><h2>欢迎安装译镜</h2>
-<p>在 PDF、网页、图片和软件界面里框选英文，直接在原处阅读中文。</p>
+<p>输入文字并复制译文，也可以选中文字或框选屏幕，在原处阅读双语。</p>
 <p>安装器会将译镜 $version 安装到「应用程序」文件夹。请先从菜单栏退出正在运行的旧版译镜。</p>
-<p>首页练习无需授权。跨应用划词需允许辅助功能，框选需允许录屏，两项可独立使用。</p>
+<p>输入翻译和框选练习无需授权。跨应用划词需允许辅助功能，框选需允许录屏。</p>
 <p>适用于 macOS $minimum 及以上版本 · $arch</p></body></html>
 HTML
     cat > "$work/pages/finish.html" <<'HTML'
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">
 <style>body{font:14px -apple-system,sans-serif;line-height:1.6}h2{font-size:21px}</style></head>
 <body><h2>译镜已安装</h2>
-<p>从「应用程序」打开译镜，拖选首页示例中的英文即可试译。</p>
-<p>在其他应用中选中英文，默认按 <b>Option + D</b> 划词翻译。若快捷键冲突，可在首页更改。</p>
-<p>默认按 <b>Option + Shift + T</b> 框选英文。按 Tab 切换双语，按住空格查看原文，按 Esc 退出。</p>
-<p>关闭主窗口后，点击菜单栏中带“文”字的取景框图标即可重新打开译镜。</p></body></html>
+<p>从「应用程序」打开译镜，选好翻译方向。输入文字后按 <b>Command + 回车</b> 翻译。</p>
+<p>译镜运行时，按 <b>Option + Shift + I</b> 唤起输入框。选中文字后按 <b>Option + D</b> 划词翻译。</p>
+<p>按 <b>Option + Shift + T</b> 框选屏幕。按 Tab 切换双语，按住空格查看原文，按 Esc 退出。</p>
+<p>点击首页底部的快捷键即可改键。关闭主窗口后，译镜仍在菜单栏运行。</p></body></html>
 HTML
     product=(productbuild)
     if [[ "$profile" == developer-id ]]; then

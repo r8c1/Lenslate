@@ -11,7 +11,7 @@ struct EngineSettings: View {
     @LocalState private var work: Task<Void,Never>?
     @LocalState private var result = ""
     @LocalState private var failed = false
-    private static let sample = "Your changes will take effect after you restart the app."
+    private var sample:String { app.direction.source.sample }
 
     init(app:AppModel) {
         self.app = app
@@ -46,12 +46,12 @@ struct EngineSettings: View {
             if #available(macOS 26.4,*) {
                 return "质量优先可能更慢。若 Apple 智能不可用，两种偏好都会使用标准模型，译文可能相同。"
             }
-            return "常用菜单和按钮优先使用本地术语。关闭窗口后仍可用快捷键框选翻译。"
+            return "英译中时，常用菜单和按钮优先使用本地术语。关闭窗口后仍可用翻译快捷键。"
         }
         if engine == .ollama {
-            return "仅向 127.0.0.1:11434 发送选区文字。试译只发送上方例句。"
+            return "仅向 127.0.0.1:11434 发送待译文字。语种支持取决于模型，试译只发送上方例句。"
         }
-        return "启用后，将向所选服务发送选区文字，不上传截图。试译只发送上方例句，服务可能计费。密钥仅本次运行有效，重启后恢复 Apple 离线。"
+        return "启用后，将向所选服务发送待译文字，不上传截图。试译只发送上方例句，服务可能计费。密钥仅本次运行有效，重启后恢复 Apple 离线。"
     }
 
     var body: some View {
@@ -59,7 +59,7 @@ struct EngineSettings: View {
             HStack {
                 Text("翻译引擎").font(.system(size:20,weight:.semibold))
                 Spacer()
-                LanguagePair()
+                Text(app.direction.title).foregroundStyle(Palette.secondary)
             }
             Picker("翻译引擎",selection:$engine) {
                 ForEach(Engine.allCases,id:\.self) { Text($0.rawValue).tag($0) }
@@ -110,7 +110,7 @@ struct EngineSettings: View {
             Divider()
             if engine == .apple {
                 HStack(spacing:8) {
-                    Label(app.languagesReady ? "英中语言包已就绪" : "英中语言包未就绪",
+                    Label(app.languagesReady ? "离线语言包已就绪" : (app.unsupported ? "此方向暂不支持" : "离线语言包未就绪"),
                           systemImage:app.languagesReady ? "checkmark.circle" : "arrow.down.circle")
                         .foregroundStyle(app.languagesReady ? Palette.secondary : Palette.warning)
                     Spacer(minLength:0)
@@ -155,13 +155,13 @@ struct EngineSettings: View {
     private var sampleResult: some View {
         VStack(alignment:.leading,spacing:8) {
             Text("试译").font(.system(size:14,weight:.semibold))
-            Text(Self.sample).font(.system(size:14)).foregroundStyle(Palette.secondary)
+            Text(sample).font(.system(size:14)).foregroundStyle(Palette.secondary)
             if !result.isEmpty {
                 Text(result).foregroundStyle(failed ? Palette.warning : Palette.accent)
                     .monospacedDigit().lineSpacing(4).lineLimit(4)
                     .fixedSize(horizontal:false,vertical:true)
             } else {
-                Text(work == nil ? "试译后可查看中文译文和耗时。" : "正在试译…")
+                Text(work == nil ? "试译后可查看译文和耗时。" : "正在试译…")
                     .foregroundStyle(Palette.muted)
             }
         }.font(.system(size:13))
@@ -177,7 +177,7 @@ struct EngineSettings: View {
     }
 
     private func route() throws -> TranslationRoute {
-        try TranslationRoute.configured(engine,endpoint:endpoint,model:name,key:token,preview:preview)
+        try TranslationRoute.configured(engine,direction:app.direction,endpoint:endpoint,model:name,key:token,preview:preview)
     }
 
     private func apply() {
@@ -199,16 +199,16 @@ struct EngineSettings: View {
             defer { if !Task.isCancelled { work = nil } }
             do {
                 let route = try route()
-                let line = TextLine(text:Self.sample,rect:CGRect(x:0,y:0,width:400,height:20))
-                let page = Reading(size:line.rect.size,segments:[Paragraph(lines:[line])],otherText:[],pixels:nil)
+                let line = TextLine(text:sample,rect:CGRect(x:0,y:0,width:400,height:20))
+                let page = Reading(direction:route.direction,size:line.rect.size,segments:[Paragraph(lines:[line])],otherText:[],pixels:nil)
                 let compare = compareApple
                 var lines: [String] = []
                 for quality in compare ? [false,true] : [false] {
                     let start = ProcessInfo.processInfo.systemUptime
                     let output: [Int:String]
                     if #available(macOS 26.4,*), compare {
-                        let session = OfflineTranslation.session(fluent:quality)
-                        output = try await Translator.run(page,route:.apple,apple:session)
+                        let session = route.direction.session(fluent:quality)
+                        output = try await Translator.run(page,route:route,apple:session)
                     } else {
                         output = try await Translator.run(page,route:route)
                     }

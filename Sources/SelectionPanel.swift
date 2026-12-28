@@ -22,7 +22,7 @@ struct SelectionContent: View {
     private var word: Bool {
         guard let text = card.result?.reading.selectionText?.trimmingCharacters(in:.whitespacesAndNewlines)
         else { return false }
-        return text.count <= 38 && !text.contains(where:\.isWhitespace)
+        return text.count <= (card.direction.source.compact ? 8 : 38) && !text.contains(where:\.isWhitespace)
     }
 
     var body: some View {
@@ -47,6 +47,7 @@ struct SelectionContent: View {
             HStack(spacing:8) {
                 Image(systemName:"text.cursor").foregroundStyle(Palette.secondary)
                 Text("划词翻译").font(.system(size:13,weight:.semibold))
+                Text(card.direction.title).font(.system(size:12)).foregroundStyle(Palette.secondary)
                 Text(card.engine.rawValue).font(.system(size:12)).foregroundStyle(Palette.muted)
                 Spacer(minLength:0)
             }
@@ -160,7 +161,11 @@ struct SelectionContent: View {
             if result.draftIDs.contains(id) {
                 Text("Apple 初译").font(.system(size:12)).foregroundStyle(Palette.muted)
             } else if result.reading.verbatim.contains(id) {
-                Text("保留原文").font(.system(size:12)).foregroundStyle(Palette.muted)
+                let text = result.reading.segments[id].text
+                let mismatch = text.contains(where:\.isLetter) &&
+                    ProtectedText.classify(text,source:card.direction.source) == .obstacle
+                Text(mismatch ? "未匹配所选原文语言，请检查翻译方向。" : "保留原文")
+                    .font(.system(size:12)).foregroundStyle(Palette.muted)
             } else if card.canCopy && result.translations[id] == nil {
                 Text("本段未译").font(.system(size:12)).foregroundStyle(Palette.warning)
             }
@@ -251,7 +256,7 @@ struct SelectionContent: View {
     }
 
     func attachSession(_ work:@escaping (TranslationSession) async -> Void) {
-        let host = NSHostingView(rootView:SessionHost(work:work))
+        let host = NSHostingView(rootView:SessionHost(direction:card.direction,work:work))
         host.frame = CGRect(x:0,y:0,width:1,height:1)
         contentView?.addSubview(host)
         sessionHost = host

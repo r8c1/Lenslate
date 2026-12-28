@@ -82,7 +82,7 @@ final class SelectionView: NSView {
     private var expanded = false
     let review = ReadingReview()
     private var tracking: NSTrackingArea?
-    var guidance = "拖动框选英文区域     ·     Esc 取消"
+    var guidance = "拖动框选文字     ·     Esc 取消"
     var start: CGPoint?
     var selection = CGRect.zero
     var choosing = true { didSet { window?.invalidateCursorRects(for: self); needsDisplay = true } }
@@ -323,9 +323,10 @@ final class SelectionView: NSView {
 
 // For macOS 15, a session must remain attached to an active SwiftUI view.
 struct SessionHost: View {
+    let direction: TranslationDirection
     let work: (TranslationSession) async -> Void
     var body: some View {
-        Color.clear.translationTask(source: OfflineTranslation.en, target: OfflineTranslation.zh) { session in
+        Color.clear.translationTask(source:direction.source.locale, target:direction.target.locale) { session in
             await work(session)
         }
     }
@@ -359,7 +360,7 @@ final class CaptureController {
     var active: Bool { !panels.isEmpty }
     init(mode: Mode) { self.mode = mode }
 
-    func start(route:TranslationRoute = .apple, previewAvailable:Bool = false) {
+    func start(route:TranslationRoute, previewAvailable:Bool = false) {
         if active { stop() }
         let generation = current
         let screens = NSScreen.screens
@@ -379,9 +380,8 @@ final class CaptureController {
             let display = SavedRegion.screenIdentifier(number.uint32Value)
             view.remembered = last?.matching(display:display,size:screen.frame.size)
             if view.remembered != nil { preferred = panel }
-            if route.engine != .apple {
-                view.guidance = "拖动框选英文   ·   发送识别文字到 \(route.displayName.prefix(45))   ·   Esc 取消"
-            }
+            let destination = route.engine == .apple ? "" : "发送识别文字到 \(route.displayName.prefix(45))   ·   "
+            view.guidance = "拖动框选   ·   \(route.direction.title)   ·   \(destination)Esc 取消"
             panel.contentView = view
             view.review.route = currentRoute
             view.review.onUpdate = { [weak self,weak view] next in
@@ -499,11 +499,11 @@ final class CaptureController {
                 guard let self, self.current == id else { return }
                 view.snapshot = NSImage(cgImage:image,size:area.rect.size)
                 view.progress(true)
-                let reading = try await OCR.readInteractive(image, size:area.rect.size)
+                let reading = try await OCR.readInteractive(image, size:area.rect.size,direction:route.direction)
                 guard self.current == id else { return }
                 self.typesetter = Typesetter(reading:reading,translations:[:],routeID:route.id)
                 if #unavailable(macOS 26), route.engine == .apple {
-                    let host = NSHostingView(rootView: SessionHost { [weak self] session in
+                    let host = NSHostingView(rootView: SessionHost(direction:route.direction) { [weak self] session in
                         await self?.translate(reading, route:route, session:session, id:id)
                     })
                     host.frame = NSRect(x: 0,y: 0,width: 1,height: 1)

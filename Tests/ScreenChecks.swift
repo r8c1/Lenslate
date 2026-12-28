@@ -13,7 +13,7 @@ import QuartzCore
             do {
                 try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
                 guard #available(macOS 26,*),
-                      await LanguageAvailability().status(from:OfflineTranslation.en,to:OfflineTranslation.zh) == .installed
+                      await LanguageAvailability().status(from:TextLanguage.english.locale,to:TextLanguage.chinese.locale) == .installed
                 else { print("Install the offline English and Simplified Chinese language pair."); exit(1) }
                 if CommandLine.arguments.contains("--latency") {
                     try await CaptureChecks.run()
@@ -46,8 +46,8 @@ import QuartzCore
 
     static func inspect(_ c:ScreenCase, image:CGImage) async throws -> (String,String) {
         try save(image,c.name)
-        let reading = try await OCR.read(image,size:ScreenFixtures.size)
-        let values = try await Translator.run(reading,route:.apple)
+        let reading = try await OCR.read(image,size:ScreenFixtures.size,direction:.enZh)
+        let values = try await Translator.run(reading,route:.apple(.enZh))
         let result = Typesetter(reading:reading,translations:values)
         let both = result.plan(.bilingual), single = result.plan(.replace)
         try save(composite(image,paints:both),c.name+"-both")

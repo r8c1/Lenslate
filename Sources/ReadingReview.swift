@@ -77,7 +77,7 @@ extension Typesetter {
                           transport:@escaping TranslationAPI.Transport = TranslationAPI.send) async throws -> Typesetter {
         guard reading.segments.indices.contains(id), !reading.verbatim.contains(id),
               translations[id] == nil || draftIDs.contains(id), route.id == routeID else { return self }
-        let single = Reading(size:reading.size,segments:[reading.segments[id]],otherText:[],pixels:nil)
+        let single = Reading(direction:reading.direction,size:reading.size,segments:[reading.segments[id]],otherText:[],pixels:nil)
         var next = self
         do {
             let values = try await Translator.run(single,route:route,apple:session,transport:transport)
@@ -232,7 +232,7 @@ private final class ReviewPanel: NSPanel {
             self.onUpdate?(next)
         }
         if #unavailable(macOS 26), route.engine == .apple {
-            let host = NSHostingView(rootView:SessionHost { session in await run(session) })
+            let host = NSHostingView(rootView:SessionHost(direction:route.direction) { session in await run(session) })
             host.frame = CGRect(x:0,y:0,width:1,height:1)
             panel?.contentView?.addSubview(host)
             legacyHost = host

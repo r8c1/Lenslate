@@ -11,14 +11,90 @@ final class AppModel: ObservableObject {
     @Published var hasPermission = false
     @Published var accessibilityReady = false
     var explainSelection: (() -> Void)?
-    @Published var languagesReady = false
+    private let defaults: UserDefaults
+    @Published private(set) var languages: [TextLanguage] = []
+    private var appleLanguages: [TextLanguage] = []
+    @Published private(set) var loadingLanguages = false
+    var systemLanguages: () async -> [TextLanguage] = { await TextLanguage.systemLanguages() }
+    @Published private(set) var availability = [TranslationDirection:LanguageAvailability.Status]()
+    var direction: TranslationDirection { route.direction }
+    var canRecognize: Bool { OCR.identifier(direction.source) != nil }
+    var languagesReady: Bool { availability[direction] == .installed }
+    var unsupported: Bool { availability[direction] == .unsupported }
     @Published var editingEngine = false
-    @Published var route = TranslationRoute.apple {
-        didSet { practicing = false; notice = ""; changed?() }
+    @Published var route: TranslationRoute {
+        didSet {
+            if oldValue.id != route.id { input.resetResult() }
+            practicing = false; notice = ""
+            if !direction.hasDetailedExamples { example = .sky }
+            if oldValue.engine != route.engine { updateChoices() }
+            if oldValue.direction != direction {
+                defaults.set(direction.rawValue,forKey:TranslationDirection.preference)
+                availability[direction] = nil
+            }
+            if oldValue.direction != direction || oldValue.engine != route.engine {
+                refreshLanguages()
+            }
+            changed?()
+        }
     }
-    @Published var downloading = false
-    @Published var configuration: TranslationSession.Configuration?
+    init(defaults:UserDefaults = .standard) {
+        self.defaults = defaults
+        shortcut = Shortcut.load(.capture,from:defaults).display
+        selectionShortcut = Shortcut.load(.selection,from:defaults).display
+        inputShortcut = Shortcut.load(.input,from:defaults).display
+        let direction = TranslationDirection.load(from:defaults)
+        route = .apple(direction)
+        defaults.set(direction.rawValue,forKey:TranslationDirection.preference)
+    }
+    func select(_ next:TranslationDirection) {
+        guard !downloading, !editingEngine, !editingShortcut, direction != next else { return }
+        route = route.changingDirection(to:next)
+    }
+    private func updateChoices() {
+        languages = TextLanguage.choices(for:route.engine,apple:appleLanguages)
+    }
+    func loadLanguages() async {
+        guard !loadingLanguages, appleLanguages.isEmpty else { return }
+        loadingLanguages = true
+        let supported = await systemLanguages()
+        loadingLanguages = false
+        guard !supported.isEmpty else { return }
+        appleLanguages = supported
+        updateChoices()
+        refreshLanguages()
+        changed?()
+    }
+    var downloading: Bool { configuration != nil }
+    @Published private(set) var configuration: TranslationSession.Configuration?
     @Published var notice = ""
+    enum HomeTab: String, CaseIterable {
+        case input = "输入翻译", practice = "框选练习"
+    }
+    @Published var homeTab = HomeTab.input {
+        didSet {
+            guard oldValue != homeTab else { return }
+            if homeTab == .input {
+                practiceView?.resetReading()
+                practicing = false
+            } else {
+                input.cancel()
+            }
+        }
+    }
+    @Published private(set) var inputFocusID = UUID()
+    func openInput() {
+        guard !editingEngine, !editingShortcut else { return }
+        homeTab = .input
+        // Closing the main window keeps its hosting view alive.
+        inputFocusID = UUID()
+    }
+    let input = InputTranslation()
+    var textReady: Bool { route.engine != .apple || languagesReady }
+    func translateInput() {
+        guard homeTab == .input, textReady, !downloading, !editingEngine, !editingShortcut else { return }
+        input.start(route:route)
+    }
     @Published var practiceStatus = ""
     @Published var practiceReport: ReadingReport?
     @Published var canRepeat = SavedRegion.load() != nil
@@ -28,6 +104,7 @@ final class AppModel: ObservableObject {
         didSet { if !practicing { practiceStatus = ""; practiceReport = nil } }
     }
     var livePractice: Bool {
+        guard canRecognize else { return false }
         if route.engine != .apple { return true }
         if #available(macOS 26,*) { return languagesReady }
         return false
@@ -35,8 +112,9 @@ final class AppModel: ObservableObject {
     @Published var example = Example.sky {
         didSet { practicing = false }
     }
-    @Published var shortcut = Shortcut.load().display
-    @Published var selectionShortcut = Shortcut.load(.selection).display
+    @Published var shortcut:String
+    @Published var selectionShortcut:String
+    @Published var inputShortcut:String
     @Published var shortcutAction = ShortcutAction.capture
     @Published var draftShortcut = Shortcut.standard
     @Published var editingShortcut = false
@@ -45,25 +123,24 @@ final class AppModel: ObservableObject {
     func showShortcut(_ action:ShortcutAction = .capture) {
         guard !editingEngine else { return }
         shortcutAction = action
-        draftShortcut = Shortcut.load(action)
+        draftShortcut = Shortcut.load(action,from:defaults)
         shortcutError = ""
         editingShortcut = true
     }
     var changed: (() -> Void)?
     var capture: (() -> Void)?
     private var permissionRequested = false
-    private var refreshID = UUID()
+    private(set) var languageRefresh: Task<Void,Never>?
+    private var statusID = UUID()
     var onRefresh: (() -> Void)?
     var screenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
     var selectionAccess: () -> Bool = { AXIsProcessTrusted() }
-    var languageStatus: () async -> LanguageAvailability.Status = {
-        await LanguageAvailability().status(from:OfflineTranslation.en,to:OfflineTranslation.zh)
-    }
+    var languageStatus: (TranslationDirection) async -> LanguageAvailability.Status = { await $0.status() }
     static let permissionHint = "请在「隐私与安全性 → 录屏与系统录音」允许译镜，返回后重试。若仍无效，请退出后重开。"
-    static let languageHint = "请先下载英中语言包，也可切换翻译引擎。"
-    static let unsupportedHint = "当前系统未提供英中翻译。"
+    static let languageHint = "请先下载当前方向的语言包，也可切换翻译引擎。"
+    static let unsupportedHint = "系统不支持此翻译方向，请选择其他方向或引擎。"
     static let downloadHint = "语言包尚未就绪。可重试，或在「系统设置 → 通用 → 语言与地区」下载。"
-    var ready: Bool { hasPermission && (route.engine != .apple || languagesReady) }
+    var ready: Bool { hasPermission && canRecognize && textReady }
     func flip() { mode = mode.next }
 
     func refreshAccess() {
@@ -74,17 +151,36 @@ final class AppModel: ObservableObject {
     func refresh() {
         refreshAccess()
         onRefresh?()
-        let token = UUID()
-        refreshID = token
-        Task {
-            let status = await languageStatus()
-            guard refreshID == token else { return }
-            languagesReady = status == .installed
-            if languagesReady && [Self.languageHint, Self.unsupportedHint, Self.downloadHint].contains(notice) { notice = "" }
-            if status == .unsupported && route.engine == .apple && notice.isEmpty {
-                notice = Self.unsupportedHint
+        if appleLanguages.isEmpty { Task { await loadLanguages() } }
+        refreshLanguages()
+    }
+    private func refreshLanguages() {
+        languageRefresh?.cancel()
+        let selected = direction
+        languageRefresh = Task {
+            guard !Task.isCancelled else { return }
+            await checkLanguages()
+            guard !Task.isCancelled, route.engine == .apple else { return }
+            // Query only the entries in the two visible menus, not all N × N pairs.
+            let options = Set(languages.map(selected.choosingSource) + languages.map(selected.choosingTarget))
+            var results = [TranslationDirection:LanguageAvailability.Status]()
+            for pair in options where pair != selected {
+                guard !Task.isCancelled else { return }
+                results[pair] = await languageStatus(pair)
             }
+            guard !Task.isCancelled else { return }
+            availability.merge(results) { _,latest in latest }
         }
+    }
+    func checkLanguages() async {
+        let selected = direction, id = UUID()
+        statusID = id
+        let status = await languageStatus(selected)
+        guard !Task.isCancelled, statusID == id, selected == direction else { return }
+        if availability[selected] != status { availability[selected] = status }
+        if [Self.languageHint, Self.unsupportedHint, Self.downloadHint].contains(notice),
+           languagesReady || unsupported { notice = "" }
+        if unsupported && route.engine == .apple && notice.isEmpty { notice = Self.unsupportedHint }
     }
     func captureBlocked() {
         hasPermission = false
@@ -102,9 +198,9 @@ final class AppModel: ObservableObject {
         if !hasPermission { notice = Self.permissionHint }
     }
     func prepare() {
-        guard !downloading else { return }
-        downloading = true; notice = ""
-        configuration = OfflineTranslation.configuration
+        guard route.engine == .apple, availability[direction] == .supported, !downloading else { return }
+        notice = ""
+        configuration = direction.configuration
     }
     func download(_ session:TranslationSession) async {
         do {
@@ -113,7 +209,6 @@ final class AppModel: ObservableObject {
         } catch {
             notice = Self.downloadHint
         }
-        downloading = false
         configuration = nil
         refresh()
     }
@@ -134,8 +229,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
         bar.button?.image = Brand.menuIcon
-        bar.button?.toolTip = "译镜 · 划词与框选翻译"
-        selection.route = { [weak self] in self?.model.route ?? .apple }
+        bar.button?.toolTip = "译镜 · 输入、划词与框选翻译"
+        selection.route = { [weak self] in self?.model.route ?? .apple(.zhEn) }
         selection.languagesReady = { [weak self] in self?.model.languagesReady == true }
         selection.onAccessChange = { [weak self] allowed in self?.model.accessibilityReady = allowed }
         model.onRefresh = { [weak self] in self?.restoreShortcuts() }
@@ -183,6 +278,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         hotKeys = HotKeys { [weak self] action in
             switch action {
+            case .input: self?.showInput()
             case .capture: self?.begin(hideHome:false)
             case .selection: self?.translateSelection()
             }
@@ -211,7 +307,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
                  name:NSWorkspace.didWakeNotification,object:nil)
         showHome()
         updates.start()
-        Task(priority: .utility) { await OCR.prepare() }
+        Task(priority: .utility) { await OCR.prepare(direction:model.direction) }
     }
 
     // The main window is a regular Mac app. The status item remains available
@@ -247,6 +343,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func syncShortcuts() {
+        model.inputShortcut = hotKeys?.bindings.keys[.input]?.display ?? ""
         model.shortcut = hotKeys?.bindings.keys[.capture]?.display ?? ""
         model.selectionShortcut = hotKeys?.bindings.keys[.selection]?.display ?? ""
     }
@@ -258,8 +355,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             entry.target = self; menu.addItem(entry); return entry
         }
         _ = item("打开译镜",#selector(showHome))
+        _ = item("输入翻译      "+model.inputShortcut,#selector(showInput))
         _ = item("框选翻译      "+model.shortcut,#selector(menuCapture))
         _ = item("划词翻译      "+model.selectionShortcut,#selector(translateSelection))
+        _ = item("自定义输入翻译快捷键…",#selector(editInputShortcut))
         _ = item("自定义框选快捷键…",#selector(editShortcut))
         _ = item("自定义划词快捷键…",#selector(editSelectionShortcut))
         if SavedRegion.load() != nil {
@@ -273,6 +372,24 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             entry.state = model.mode == mode ? .on : .off
         }
         menu.addItem(.separator())
+        let languages = NSMenu()
+        for source in [true,false] {
+            let selected = source ? model.direction.source : model.direction.target
+            let label = source ? "原文语言" : "译文语言"
+            let choices = NSMenu()
+            for language in model.languages {
+                let pair = source ? model.direction.choosingSource(language) : model.direction.choosingTarget(language)
+                let entry = choices.addItem(withTitle:language.name,action:#selector(setDirection(_:)),keyEquivalent:"")
+                entry.target = self
+                entry.representedObject = pair.rawValue
+                entry.state = language == selected ? .on : .off
+            }
+            languages.addItem(withTitle:label+" · "+selected.name,action:nil,keyEquivalent:"").submenu = choices
+        }
+        let swap = languages.addItem(withTitle:"交换语言",action:#selector(setDirection(_:)),keyEquivalent:"")
+        swap.target = self
+        swap.representedObject = model.direction.reversed.rawValue
+        menu.addItem(withTitle:model.direction.title,action:nil,keyEquivalent:"").submenu = languages
         _ = item("翻译引擎 · "+model.route.engine.rawValue+"…",#selector(showEngines))
         if model.route.engine != .apple {
             _ = item("切回 Apple 离线",#selector(useApple))
@@ -290,6 +407,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func setMode(_ sender:NSMenuItem) {
         if let mode = Mode(rawValue:sender.title) { model.mode = mode }
     }
+    @objc func setDirection(_ sender:NSMenuItem) {
+        guard let value = sender.representedObject as? String, let next = TranslationDirection(rawValue:value),
+              !model.editingEngine, !model.editingShortcut, !model.downloading, next != model.direction else { return }
+        cancelPendingCapture()
+        capture.stop()
+        model.select(next)
+    }
     @objc func translateSelection() {
         guard !model.editingEngine, !model.editingShortcut else { return }
         cancelPendingCapture()
@@ -298,8 +422,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func closeSelectionPin() { selection.closePin() }
     @objc func menuCapture() { begin(hideHome:false) }
-    @objc func showEngines() { showHome(); if !model.editingShortcut { model.editingEngine = true } }
+    @objc func showInput() { presentHome(openInput:true) }
+    @objc func showEngines() { showHome(); if !model.editingShortcut && !model.downloading { model.editingEngine = true } }
     @objc func editShortcut() { showHome(); model.showShortcut() }
+    @objc func editInputShortcut() { showHome(); model.showShortcut(.input) }
     @objc func editSelectionShortcut() { showHome(); model.showShortcut(.selection) }
     @objc func closePin() { capture.closePin() }
     @objc func forgetRegion() {
@@ -311,7 +437,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func useApple() {
         capture.stop()
         model.editingEngine = false
-        model.route = .apple
+        model.route = .apple(model.direction)
         model.refresh()
     }
     @objc func toggleStrategy() {
@@ -339,14 +465,19 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
     @objc func showHome() {
+        presentHome(openInput:!window.isVisible || model.homeTab == .input)
+    }
+    private func presentHome(openInput:Bool) {
         cancelPendingCapture()
         selection.stop()
         if capture.active { capture.stop() }
         model.refresh()
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        if NSApp.isHidden { NSApp.unhide(nil) }
         NSApp.activate(ignoringOtherApps:true)
         window.deminiaturize(nil)
         window.makeKeyAndOrderFront(nil)
+        if openInput { model.openInput() }
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
         if window != nil { showHome() }
@@ -357,6 +488,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification:Notification) {
         if notification.object as? NSWindow === window {
             model.practiceView?.review.close()
+            model.input.source = ""
             NSApp.setActivationPolicy(.accessory)
         }
     }
@@ -371,6 +503,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if pendingCapture != nil { cancelPendingCapture(); return }
         if capture.active { capture.stop(); return }
         guard !model.editingEngine, !model.editingShortcut else { return }
+        guard model.canRecognize else {
+            showHome()
+            model.notice = ReaderError.unsupportedOCR.localizedDescription
+            return
+        }
         let id = UUID()
         pendingID = id
         let routeID = model.route.id
@@ -379,15 +516,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self, !Task.isCancelled else { return }
             defer { if self.pendingID == id { self.pendingCapture = nil } }
             self.model.refreshAccess()
-            if self.model.route.engine == .apple && !self.model.languagesReady {
-                let status = await self.model.languageStatus()
+            if self.model.route.engine == .apple {
+                await self.model.checkLanguages()
                 guard !Task.isCancelled else { return }
-                self.model.languagesReady = status == .installed
             }
             guard self.model.route.id == routeID,
                   owner == NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
             guard self.model.ready else {
-                self.model.notice = self.model.hasPermission ? AppModel.languageHint : AppModel.permissionHint
+                self.model.notice = self.model.hasPermission ?
+                    (self.model.unsupported ? AppModel.unsupportedHint : AppModel.languageHint) : AppModel.permissionHint
                 self.showHome(); return
             }
             if hideHome {

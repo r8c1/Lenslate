@@ -3,50 +3,28 @@ import Translation
 
 struct HomeView: View {
     @ObservedObject var app: AppModel
+    @LocalState private var showingAccess = false
 
     var body: some View {
-        VStack(alignment:.leading,spacing:0) {
-            header.padding(.bottom,16)
-            practiceToolbar.padding(.bottom,8)
-            VStack(spacing:0) {
-                PracticeSheet(app:app)
-                    .frame(width:Example.size.width,height:Example.size.height)
-                practiceFooter
+        VStack(spacing:12) {
+            header.frame(height:36)
+            Group {
+                if app.homeTab == .input {
+                    InputTranslationView(app:app,input:app.input)
+                } else {
+                    VStack(spacing:0) {
+                        practiceToolbar
+                        PracticeSheet(app:app)
+                            .frame(width:Example.size.width,height:Example.size.height)
+                        practiceFooter
+                    }
+                }
             }
+            // Keep the window stable while switching tasks, including during a download.
+            .frame(width:Example.size.width,height:Example.size.height + 44 + 40)
             .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
             .paperPanel(radius:16)
-            .padding(.bottom,8)
-
-            translationRow(.capture,details:captureDetails) {
-                if app.ready {
-                    Button("开始框选") { app.capture?() }.buttonStyle(LensButton(.primary))
-                } else {
-                    if app.hasPermission {
-                        ready("已允许录屏")
-                    } else {
-                        Button("允许录屏") { app.permission() }
-                            .buttonStyle(LensButton(app.route.engine == .apple && !app.languagesReady ? .secondary : .primary))
-                    }
-                    if app.route.engine == .apple {
-                        if app.languagesReady {
-                            ready("语言包就绪")
-                        } else {
-                            Button(app.downloading ? "准备中…" : "下载语言包") { app.prepare() }
-                                .buttonStyle(LensButton(.primary)).disabled(app.downloading)
-                        }
-                    }
-                }
-            }
-            Divider().padding(.leading,32)
-            translationRow(.selection,details:selectionDetails) {
-                if app.accessibilityReady {
-                    ready("已允许辅助功能")
-                } else {
-                    Button("设置辅助功能") { app.explainSelection?() }.buttonStyle(LensButton())
-                }
-            }
-            Divider()
-            statusBar.padding(.top,8)
+            shortcuts.frame(height:32)
         }
         .padding(.horizontal,28).padding(.top,28).padding(.bottom,12)
         .frame(width:Example.size.width + 56)
@@ -55,54 +33,78 @@ struct HomeView: View {
         .background(Palette.background)
         .sheet(isPresented:$app.editingEngine) { EngineSettings(app:app) }
         .sheet(isPresented:$app.editingShortcut) { ShortcutSettings(app:app) }
+        .onChange(of:app.inputFocusID) { showingAccess = false }
         .translationTask(app.configuration) { session in await app.download(session) }
     }
 
     private var header: some View {
-        HStack(spacing:12) {
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.6.0"
+        return HStack(spacing:16) {
             HStack(spacing:8) {
-                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:40,height:40)
+                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:32,height:32)
                     .accessibilityHidden(true)
-                Text("译镜").font(.system(size:20,weight:.semibold))
-                Text("v" + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.5.3"))
-                    .font(.system(size:12)).monospacedDigit().foregroundStyle(Palette.muted)
+                Text("译镜").font(.system(size:17,weight:.semibold))
             }
-            Spacer()
-            LanguagePair()
+            .fixedSize().help("译镜 v\(version) · 关闭窗口后可从菜单栏打开")
             Divider().frame(height:16)
+            HStack(spacing:4) {
+                ForEach(AppModel.HomeTab.allCases,id:\.self) { tab in
+                    let selected = app.homeTab == tab
+                    Button {
+                        if tab == .input { app.openInput() } else { app.homeTab = tab }
+                    } label: {
+                        Text(tab.rawValue)
+                            .font(.system(size:14,weight:selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? Palette.accent : Palette.secondary)
+                    }
+                    .buttonStyle(LensButton(.quiet))
+                    .background {
+                        if selected { TabSelection() }
+                    }
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }.fixedSize().accessibilityElement(children:.contain).accessibilityLabel("首页")
+            Spacer(minLength:0)
+            engineStatus
             Button { app.editingEngine = true } label: {
                 HStack(spacing:8) {
-                    Image(systemName:app.route.engine.icon)
+                    Image(systemName:app.route.engine.icon).font(.system(size:16))
                     Text(app.route.engine.rawValue)
                     Image(systemName:"chevron.down").imageScale(.small).foregroundStyle(Palette.muted)
                 }
-            }.buttonStyle(LensButton()).help("切换翻译引擎")
+            }
+            .buttonStyle(LensButton(.quiet)).disabled(app.downloading).fixedSize()
+            .help(app.route.engine == .apple && app.languagesReady ? "离线语言包已就绪 · 切换翻译引擎" : "切换翻译引擎")
+        }
+    }
+
+    @ViewBuilder private var engineStatus: some View {
+        if app.route.engine != .apple {
+            let host = app.route.url?.host ?? app.route.displayName
+            let action = app.homeTab == .input ? "点击翻译后，原文将发送至 " : "练习和框选会将文字发送至 "
+            Text(verbatim:action + host)
+                .font(.system(size:12)).foregroundStyle(Palette.secondary)
+                .lineLimit(1).truncationMode(.middle)
+                .help(action + (app.route.url?.absoluteString ?? host) + "，截图保留在本机。")
+        } else if app.downloading || app.availability[app.direction] == .supported {
+            Button(app.downloading ? "准备中…" : "下载语言包") { app.prepare() }
+                .buttonStyle(LensButton(.primary)).disabled(app.downloading)
+                .help("下载 \(app.direction.title) 所需的离线语言包")
+        } else if app.availability[app.direction] == nil {
+            ProgressView().controlSize(.small).accessibilityLabel("正在检查语言包")
+        } else if app.unsupported {
+            Text("此方向暂不支持").font(.system(size:12)).foregroundStyle(Palette.warning)
+                .help(AppModel.unsupportedHint)
         }
     }
 
     private var practiceToolbar: some View {
         HStack(spacing:12) {
-            Text("框选练习").font(.system(size:16,weight:.semibold))
-            Divider().frame(height:16)
-            HStack(spacing:4) {
-                ForEach([Example.sky, .web, .settings]) { example in
-                    let selected = app.example == example
-                    Button {
-                        if !selected { app.example = example }
-                    } label: {
-                        Text(example.rawValue)
-                            .foregroundStyle(selected ? Palette.accent : Palette.secondary)
-                            .overlay(alignment:.bottom) {
-                                if selected {
-                                    RoundedRectangle(cornerRadius:1).fill(Palette.accent)
-                                        .frame(height:2).offset(y:6)
-                                }
-                            }
-                    }
-                    .buttonStyle(LensButton(.quiet,compact:true))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }.accessibilityElement(children:.contain).accessibilityLabel("练习样例")
+            HStack(spacing:0) {
+                LanguageMenu(app:app,source:true)
+                SwapLanguages(app:app)
+                LanguageMenu(app:app,source:false)
+            }
             Spacer(minLength:0)
             if app.practicing {
                 Menu("操作") {
@@ -116,19 +118,33 @@ struct HomeView: View {
                         Button("复制"+kind.rawValue) { app.practiceView?.copyReading(kind) }
                             .disabled(kind == .target && app.practiceReport?.translated == 0)
                     }
-                }.fixedSize().disabled(app.livePractice && app.practiceReport == nil)
+                }.menuStyle(.borderlessButton).fixedSize().disabled(app.livePractice && app.practiceReport == nil)
                 Button("还原") { app.practicing = false }.buttonStyle(LensButton(.quiet,compact:true))
+            }
+            if app.direction.hasDetailedExamples {
+                Menu {
+                    Picker("练习样例",selection:$app.example) {
+                        ForEach([Example.sky,.web,.settings]) { example in
+                            Text(example.rawValue).tag(example)
+                        }
+                    }.pickerStyle(.inline)
+                } label: {
+                    Text("样例 · "+app.example.rawValue)
+                }
+                .menuStyle(.borderlessButton).fixedSize().help("切换练习样例")
             }
             Picker("显示模式",selection:$app.mode) {
                 ForEach(Mode.allCases,id:\.self) { mode in Text(mode.rawValue).tag(mode) }
-            }.pickerStyle(.segmented).labelsHidden().frame(width:164)
-        }.frame(height:32)
+            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+        }
+        .padding(.horizontal,16).frame(height:44)
+        .overlay(alignment:.bottom) { Rectangle().fill(Palette.rule).frame(height:1) }
     }
 
     private var practiceFooter: some View {
         HStack(spacing:12) {
             Image(systemName:"cursorarrow.and.square.on.square.dashed")
-                .font(.system(size:16)).foregroundStyle(Palette.accent).accessibilityHidden(true)
+                .font(.system(size:16)).accessibilityHidden(true)
             Text(practiceHint).lineLimit(1).monospacedDigit()
                 .help(app.practicing ? practiceHint : "练习时选中整段，翻译其他应用时只识别框内文字。")
             if let report = app.practiceReport, !report.issues.isEmpty {
@@ -136,20 +152,21 @@ struct HomeView: View {
                     .buttonStyle(LensButton(.secondary,compact:true)).fixedSize()
             }
             Spacer(minLength:0)
-            hint("Tab","切换模式")
-            hint("空格","按住看原文")
-            hint("Esc","还原")
+            if app.practicing {
+                hint("Tab","切换模式")
+                hint("空格","按住看原文")
+                hint("Esc","还原")
+            }
         }
         .font(.system(size:12)).foregroundStyle(Palette.secondary)
-        .padding(.horizontal,20).frame(height:44)
-        .background { Rectangle().fill(Palette.ink.opacity(0.025)) }
-        .overlay(alignment:.top) { Divider() }
+        .padding(.horizontal,24).frame(height:40)
+        .overlay(alignment:.top) { Rectangle().fill(Palette.rule).frame(height:1) }
     }
 
     private var practiceHint: String {
         if !app.practiceStatus.isEmpty { return app.practiceStatus }
         if app.practicing && !app.livePractice { return "预置译文 · 将指针移到译文上查看原文" }
-        return app.livePractice ? "拖选英文，松开查看整段译文" : "拖选英文，松开查看预置译文"
+        return app.livePractice ? "拖选原文，松开查看整段译文" : "拖选原文，松开查看预置译文"
     }
 
     private func hint(_ key:String, _ label:String) -> some View {
@@ -159,72 +176,174 @@ struct HomeView: View {
         }.fixedSize()
     }
 
+    private var noticeTitle: String? {
+        switch app.notice {
+        case "", AppModel.unsupportedHint: return nil // Already shown next to the engine.
+        case AppModel.permissionHint: return "需允许录屏"
+        case AppModel.languageHint, AppModel.downloadHint: return "语言包未就绪"
+        case ReaderError.unsupportedOCR.localizedDescription: return "此语言不可框选"
+        default: return "查看提示"
+        }
+    }
+
+    private var shortcuts: some View {
+        HStack(spacing:16) {
+            ViewThatFits(in:.horizontal) {
+                shortcutButtons(compact:false)
+                shortcutButtons(compact:true)
+            }
+            Spacer(minLength:0)
+            if let noticeTitle {
+                Button { showingAccess = true } label: {
+                    Label(noticeTitle,systemImage:"exclamationmark.triangle")
+                        .font(.system(size:12)).foregroundStyle(Palette.warning)
+                }.buttonStyle(.plain).accessibilityLabel(app.notice).help(app.notice)
+            }
+            Button { showingAccess = true } label: {
+                HStack(spacing:8) {
+                    Image(systemName:"slider.horizontal.3").font(.system(size:16))
+                    Text("权限设置")
+                }
+            }
+            .buttonStyle(LensButton(.quiet)).fixedSize()
+            .help("查看权限和刷新状态")
+            .popover(isPresented:$showingAccess,arrowEdge:.top) {
+                AccessSettings(app:app)
+            }
+        }
+    }
+
+    private func shortcutButtons(compact:Bool) -> some View {
+        HStack(spacing:compact ? 8 : 16) {
+            shortcut(.input,keys:app.inputShortcut,icon:"keyboard",compact:compact)
+            shortcut(.capture,keys:app.shortcut,icon:"viewfinder",compact:compact)
+            shortcut(.selection,keys:app.selectionShortcut,icon:"text.cursor",compact:compact)
+        }.fixedSize()
+    }
+
+    private func shortcut(_ action:ShortcutAction, keys:String, icon:String, compact:Bool) -> some View {
+        let canStart = action == .capture && app.ready
+        let help = action == .input ? "打开输入翻译并聚焦原文框" :
+            (canStart ? "框选其他应用中的文字" : "查看"+action.title+"翻译的使用方法和权限")
+        return HStack(spacing:0) {
+            Button {
+                if action == .input { app.openInput() }
+                else if canStart { app.capture?() }
+                else { showingAccess = true }
+            } label: {
+                HStack(spacing:8) {
+                    if !compact {
+                        Image(systemName:icon).font(.system(size:16)).frame(width:16)
+                    }
+                    Text(canStart ? "开始框选" : action.title+"翻译")
+                }
+            }
+            .buttonStyle(LensButton(.quiet)).help(help)
+            Button { app.showShortcut(action) } label: {
+                if keys.isEmpty {
+                    Text("设置快捷键").font(.system(size:12)).foregroundStyle(Palette.accent)
+                } else {
+                    Keycaps(keys:compact ? keys.replacingOccurrences(of:" ",with:"") : keys)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("修改"+action.settingsTitle).accessibilityValue(keys)
+            .help("修改"+action.settingsTitle)
+        }.fixedSize()
+    }
+}
+
+// Echo the two corners of the selection hint on the active task.
+private struct TabSelection: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius:6).fill(Palette.accent.opacity(0.06))
+            .overlay {
+                GeometryReader { proxy in
+                    let w = proxy.size.width, h = proxy.size.height
+                    Path { path in
+                        path.move(to:CGPoint(x:0,y:8))
+                        path.addLine(to:.zero)
+                        path.addLine(to:CGPoint(x:8,y:0))
+                        path.move(to:CGPoint(x:w-8,y:h))
+                        path.addLine(to:CGPoint(x:w,y:h))
+                        path.addLine(to:CGPoint(x:w,y:h-8))
+                    }
+                    .stroke(Palette.accent,style:StrokeStyle(lineWidth:1.5,lineCap:.round,lineJoin:.round))
+                }
+            }
+    }
+}
+
+struct AccessSettings: View {
+    @ObservedObject var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack {
+                Text("权限设置").font(.system(size:16,weight:.semibold))
+                Spacer()
+                Button { app.refresh() } label: {
+                    Label("刷新状态",systemImage:"arrow.clockwise")
+                }.buttonStyle(LensButton(.quiet,compact:true))
+            }
+            row(.capture,details:captureDetails) {
+                if app.hasPermission {
+                    ready("已允许录屏")
+                } else {
+                    Button("允许录屏") { dismiss(); app.permission() }
+                        .buttonStyle(LensButton(.secondary,compact:true)).disabled(!app.canRecognize)
+                }
+            }
+            Divider()
+            row(.selection,details:selectionDetails) {
+                if app.accessibilityReady {
+                    ready("已允许辅助功能")
+                } else {
+                    Button("设置辅助功能") { dismiss(); app.explainSelection?() }
+                        .buttonStyle(LensButton(.secondary,compact:true))
+                }
+            }
+            Divider()
+            if !app.notice.isEmpty {
+                Text(app.notice).foregroundStyle(Palette.warning).fixedSize(horizontal:false,vertical:true)
+            }
+            Text("输入翻译和框选练习无需以上权限。").foregroundStyle(Palette.muted)
+        }
+        .padding(20).frame(width:408).font(.system(size:12))
+        .foregroundStyle(Palette.ink).tint(Palette.accent).background(Palette.background)
+        .onExitCommand { dismiss() }
+    }
+
     private var captureDetails: String {
+        if !app.canRecognize { return ReaderError.unsupportedOCR.localizedDescription }
         if app.shortcut.isEmpty { return "快捷键不可用，请重新设置或从菜单栏框选。" }
-        if app.ready {
-            return app.canRepeat ? "按快捷键后拖选英文，或按回车复用上次选区。" : "按快捷键框选 PDF 或图片中的英文，只翻译框内文字。"
-        }
-        if app.route.engine == .apple && !app.languagesReady {
-            return app.hasPermission ? "下载英中语言包后即可离线翻译。" : "下载英中语言包并允许录屏，即可翻译其他应用中的英文。"
-        }
-        return "允许录屏后，即可框选其他应用中的英文。"
+        if !app.hasPermission { return "允许录屏后，即可框选屏幕上的文字。" }
+        if !app.textReady { return "请先检查当前方向的离线语言包。" }
+        return app.canRepeat ? "按快捷键框选，按回车复用上次选区。" : "按快捷键框选图片或文稿中的文字。"
     }
 
     private var selectionDetails: String {
         if app.selectionShortcut.isEmpty { return "快捷键不可用，请重新设置或从菜单栏划词。" }
-        return app.accessibilityReady ? "在网页或文稿中选中英文，再按快捷键查看译文。" :
-            "允许辅助功能后，选中英文并按快捷键查看译文。"
+        if !app.accessibilityReady { return "允许辅助功能后，即可读取选中文字。" }
+        if !app.textReady { return "请先检查当前方向的离线语言包。" }
+        return "在其他应用选中文字，再按快捷键。"
     }
 
-    private func translationRow<Actions:View>(_ action:ShortcutAction, details:String,
-                                              @ViewBuilder actions:() -> Actions) -> some View {
-        let keys = action == .capture ? app.shortcut : app.selectionShortcut
-        return HStack(spacing:12) {
-            Image(systemName:action == .capture ? "viewfinder" : "text.cursor")
-                .font(.system(size:16)).foregroundStyle(Palette.secondary)
-                .frame(width:20,height:24).accessibilityHidden(true)
+    private func row<Actions:View>(_ action:ShortcutAction, details:String,
+                                   @ViewBuilder actions:() -> Actions) -> some View {
+        HStack(spacing:16) {
             VStack(alignment:.leading,spacing:4) {
-                HStack(spacing:8) {
-                    Text(action.title+"翻译").font(.system(size:15,weight:.semibold))
-                    Button { app.showShortcut(action) } label: {
-                        if keys.isEmpty {
-                            Text("设置快捷键").font(.system(size:12)).foregroundStyle(Palette.accent)
-                        } else {
-                            Keycaps(keys:keys)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("修改"+action.title+"快捷键").accessibilityValue(keys)
-                    .help("修改"+action.title+"快捷键")
-                }
-                Text(details).font(.system(size:12)).foregroundStyle(Palette.secondary)
+                Text(action.title+"翻译").font(.system(size:14,weight:.medium))
+                Text(details).foregroundStyle(Palette.secondary).lineSpacing(4)
+                    .fixedSize(horizontal:false,vertical:true)
             }
             Spacer(minLength:0)
-            HStack(spacing:8,content:actions).fixedSize()
-        }.frame(minHeight:68)
+            actions().fixedSize()
+        }
     }
 
-    private func ready(_ text:String) -> some View {
-        Label(text,systemImage:"checkmark.circle")
-            .font(.system(size:13,weight:.medium)).foregroundStyle(Palette.secondary)
-    }
-
-    private var statusBar: some View {
-        HStack(spacing:8) {
-            if !app.notice.isEmpty {
-                Image(systemName:"exclamationmark.triangle").foregroundStyle(Palette.warning)
-                Text(app.notice).foregroundStyle(Palette.warning)
-            } else if app.route.engine == .apple {
-                Image(nsImage:Brand.menuIcon).resizable().frame(width:16,height:16)
-                Text("关闭窗口后，可从菜单栏打开译镜。")
-            } else {
-                Image(systemName:app.route.engine.icon)
-                Text("练习和框选会将文字发送至 \(app.route.displayName.prefix(42))。截图保留在本机。")
-            }
-            Spacer(minLength:0)
-            Button { app.refresh() } label: {
-                Label("刷新状态",systemImage:"arrow.clockwise")
-            }.buttonStyle(LensButton(.quiet,compact:true)).fixedSize()
-        }.font(.system(size:12)).foregroundStyle(Palette.muted)
+    private func ready(_ title:String) -> some View {
+        Label(title,systemImage:"checkmark.circle").foregroundStyle(Palette.secondary)
     }
 }

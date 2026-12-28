@@ -103,7 +103,7 @@ struct TranslationPlan {
             let start = pending.count
             for i in column where !reading.verbatim.contains(i) {
                 let paragraph = reading.segments[i]
-                if reading.selectionText == nil, let localized = InterfaceEnglish.lookup(paragraph) {
+                if reading.direction == .enZh, reading.selectionText == nil, let localized = InterfaceEnglish.lookup(paragraph) {
                     direct[i] = localized
                 } else {
                     let text = paragraph.text
@@ -131,18 +131,6 @@ struct TranslationPlan {
 }
 
 enum OfflineTranslation {
-    static let en = Locale.Language(identifier: "en")
-    static let zh = Locale.Language(identifier: "zh-Hans")
-    static var configuration: TranslationSession.Configuration { .init(source: en, target: zh) }
-
-    @available(macOS 26, *)
-    static func session(fluent: Bool) -> TranslationSession {
-        if #available(macOS 26.4,*), fluent {
-            return TranslationSession(installedSource:en,target:zh,preferredStrategy:.highFidelity)
-        }
-        return TranslationSession(installedSource:en,target:zh)
-    }
-
     // Standalone English terms can have a nontechnical default sense in
     // the offline model. Leave sentences, screen labels and remote output alone.
     static func technicalWord(_ selection:String?) -> String? {
@@ -162,10 +150,10 @@ enum OfflineTranslation {
     @MainActor static func run(_ reading: Reading, using session: TranslationSession,
                       onInvalid: ([Int]) -> Void = { _ in }, onProgress: ([Int:String]) -> Void = { _ in }) async throws -> [Int: String] {
         let plan = TranslationPlan(reading)
-        let preferred = technicalWord(reading.selectionText)
+        let preferred = reading.direction == .enZh ? technicalWord(reading.selectionText) : nil
         // The offline model sometimes uses the postal meaning of "package"
         // even in a deployment guide. Restrict the correction to software text.
-        let software = reading.segments.contains {
+        let software = reading.direction == .enZh && reading.segments.contains {
             $0.text.range(of:#"(?i)\b(deploy(?:ing|ment)?|installer|dependencies|npm|pip)\b"#,options:.regularExpression) != nil
         }
         var output = plan.direct
@@ -180,7 +168,7 @@ enum OfflineTranslation {
             for try await item in session.translate(batch:batch) {
                 try Task.checkCancellation()
                 guard let key = item.clientIdentifier.flatMap(Int.init), plan.pending.indices.contains(key) else { continue }
-                var result = InterfaceEnglish.finish(item.targetText)
+                var result = reading.direction.finish(item.targetText)
                 guard !result.isEmpty, let ids = plan.positions[plan.pending[key]] else { continue }
                 if software, result.contains("包裹"),
                    plan.pending[key].range(of:#"(?i)\bpackages?\b"#,options:.regularExpression) != nil {

@@ -7,12 +7,12 @@ enum SelectionFailure: Error, Equatable {
 
     var message: String {
         switch self {
-        case .permission: return "请在「隐私与安全性 → 辅助功能」中允许译镜。返回原应用，重新选中英文后再试。若仍未生效，请退出并重新打开译镜。"
+        case .permission: return "请在「隐私与安全性 → 辅助功能」中允许译镜。返回原应用，重新选中文字后再试。若仍未生效，请退出并重新打开译镜。"
         case .protected: return "受保护的输入区域，已停止取词。"
-        case .empty: return "没有选中文字。请先在原应用中选中英文，再使用划词翻译。"
+        case .empty: return "没有选中文字。请先在原应用中选中文字，再使用划词翻译。"
         case .unsupported: return "无法获取选中文字。请重新选择，图片或扫描件可手动框选。"
-        case .changed: return "前台应用或选区已变化，请重新选中英文。"
-        case .language: return "Apple 离线翻译需要英中语言包，请在译镜首页下载后重试。"
+        case .changed: return "前台应用或选区已变化，请重新选中文字。"
+        case .language: return "此方向的离线语言包尚未就绪，请前往首页下载或切换翻译方向。"
         case .timeout: return "处理超时，请缩短选区后重试。"
         }
     }

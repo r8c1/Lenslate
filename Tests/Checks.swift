@@ -33,14 +33,17 @@ import Translation
     }
 
     @MainActor static func run() async throws {
+        try await languageChecks()
         try await selectionChecks()
         try await reliabilityChecks()
         try checkBrand()
+        try await inputChecks()
         try await engineChecks()
         try await interactionChecks()
         let page = CGRect(x:0,y:0,width:768,height:284)
         assert(selectionRect(CGPoint(x:300,y:200), CGPoint(x:-30,y:50), in:page) == CGRect(x:0,y:50,width:300,height:150))
         let sample = PracticeView(frame:page)
+        sample.route = .apple(.enZh)
         let window = NSWindow(contentRect:page,styleMask:.borderless,backing:.buffered,defer:false)
         window.contentView = sample
         _ = try image(sample,named:"practice")
@@ -70,16 +73,16 @@ import Translation
         assert(!sample.peek)
         sample.keyDown(with:key(53))
         assert(sample.chosen.isEmpty)
-        try checkHome()
+        try await checkHome()
         let blocks = sample.lines.map { Paragraph(lines: [$0]) }
         let translations = Dictionary(uniqueKeysWithValues:sample.pairs.enumerated().map { ($0.offset,$0.element.1) })
-        let reading = Reading(size:page.size,segments:blocks,otherText:[],pixels:Pixels(original,size:page.size))
+        let reading = Reading(direction:.enZh,size:page.size,segments:blocks,otherText:[],pixels:Pixels(original,size:page.size))
         let layout = Typesetter(reading:reading,translations:translations)
         assert(layout.plan(.bilingual).count == 4)
         assert(layout.plan(.replace).count == 4)
         assert(layout.plan(.bilingual).allSatisfy { $0.mask == nil })
         assert(layout.plan(.replace).allSatisfy { $0.mask != nil })
-        let tiny = Reading(size:CGSize(width:36,height:18),segments:[Paragraph(lines:[
+        let tiny = Reading(direction:.enZh,size:CGSize(width:36,height:18),segments:[Paragraph(lines:[
             TextLine(text:"Edit",rect:CGRect(x:0,y:0,width:36,height:18))])],otherText:[],pixels:nil)
         let switcher = Typesetter(reading:tiny,translations:[0:"编辑"])
         assert(switcher.plan(.bilingual).first?.mask != nil)
@@ -91,10 +94,10 @@ import Translation
         NSColor.black.setFill(); page.fill()
         NSColor.white.setFill(); CGRect(x:0,y:0,width:768,height:60).fill()
         NSGraphicsContext.restoreGraphicsState()
-        let dark = Reading(size:page.size,segments:blocks,otherText:[],pixels:Pixels(darkRep.cgImage!,size:page.size))
+        let dark = Reading(direction:.enZh,size:page.size,segments:blocks,otherText:[],pixels:Pixels(darkRep.cgImage!,size:page.size))
         let darkPlan = Typesetter(reading:dark,translations:translations).plan(.replace)
         assert(darkPlan.first!.fill.redComponent < 0.05 && darkPlan.last!.fill.redComponent > 0.95)
-        let dense = Reading(size:page.size,segments:[Paragraph(lines:[
+        let dense = Reading(direction:.enZh,size:page.size,segments:[Paragraph(lines:[
             TextLine(text:"Keep the roads clear.",rect:CGRect(x:10,y:20,width:235,height:20)),
             TextLine(text:"Do not park here.",rect:CGRect(x:10,y:42,width:235,height:20))
         ])],otherText:[CGRect(x:0,y:63,width:768,height:90),CGRect(x:247,y:0,width:500,height:150)],pixels:nil)
@@ -106,7 +109,7 @@ import Translation
             sample.mode = .bilingual
             sample.chosen = IndexSet(integersIn:0..<example.entries.count)
             _ = try image(sample,named:example.rawValue+"-练习")
-            let input = Reading(size:Example.size,segments:example.entries.map(\.paragraph),otherText:[],
+            let input = Reading(direction:.enZh,size:Example.size,segments:example.entries.map(\.paragraph),otherText:[],
                                 pixels:Pixels(example.image(),size:Example.size))
             let target = Dictionary(uniqueKeysWithValues:example.entries.enumerated().map{ ($0.offset,$0.element.translation) })
             for mode in Mode.allCases {
@@ -128,16 +131,16 @@ import Translation
             TextLine(text:s,rect:CGRect(x:x,y:y,width:width,height:14))
         }
         let columns = OCR.group([text("Turn off the display",0,2),text("Learn more",220,2),
-                                 text("when the device is idle.",0,21),text("Privacy",220,21)])
+                                 text("when the device is idle.",0,21),text("Privacy",220,21)],source:.english)
         assert(columns.count == 3 && columns[0].text == "Turn off the display when the device is idle.")
         let labels = ["General","Privacy","Appearance","Sign in","Log out","General settings","Cancel",
                       "The general arrived at noon.","The general arrived at noon."].map { Paragraph(lines:[text($0,0,0)]) }
-        let prepared = TranslationPlan(Reading(size:page.size,segments:labels,otherText:[],pixels:nil))
+        let prepared = TranslationPlan(Reading(direction:.enZh,size:page.size,segments:labels,otherText:[],pixels:nil))
         assert(prepared.direct[0] == "通用" && prepared.direct[1] == "隐私" && prepared.direct[2] == "外观")
         assert(prepared.pending == ["The general arrived at noon."])
         assert(prepared.positions[prepared.pending[0]] == [7,8])
-        assert(!text("user@example.org",0,0).translatable && !text("https://example.org",0,0).translatable)
-        let raw = try await OCR.read(original,size:page.size)
+        assert(["user@example.org","https://example.org"].allSatisfy { ProtectedText.classify($0,source:.english) != .prose })
+        let raw = try await OCR.read(original,size:page.size,direction:.enZh)
         print("Vision:",raw.segments.map(\.text))
         guard raw.segments.contains(where: { $0.text.localizedCaseInsensitiveContains("red light") }) else { throw ReaderError.noText }
         let actual = Dictionary(uniqueKeysWithValues:raw.segments.enumerated().compactMap { (idx,paragraph) -> (Int,String)? in
@@ -157,10 +160,10 @@ import Translation
             assert(overlay.paints.allSatisfy { page.contains($0.bounds) })
             _ = try image(overlay,named:mode == .bilingual ? "vision-both" : "vision-only")
         }
-        let status = await LanguageAvailability().status(from: OfflineTranslation.en, to: OfflineTranslation.zh)
+        let status = await LanguageAvailability().status(from: TextLanguage.english.locale, to: TextLanguage.chinese.locale)
         print("System en to zh-Hans:",status)
         if #available(macOS 26,*), status == .installed {
-            let session = TranslationSession(installedSource:OfflineTranslation.en, target:OfflineTranslation.zh)
+            let session = TranslationSession(installedSource:TextLanguage.english.locale, target:TextLanguage.chinese.locale)
             let translated = try await OfflineTranslation.run(raw, using:session)
             assert(translated.count == raw.segments.count)
             assert(translated.values.contains { $0.range(of:"[一-龥]",options:.regularExpression) != nil })
@@ -201,9 +204,13 @@ import Translation
 }
 
 extension Checks {
-    @MainActor static func checkHome() throws {
-        let model = AppModel()
-        assert(model.example == .sky)
+    @MainActor static func checkHome() async throws {
+        let domain = "test.lenslate.home."+UUID().uuidString
+        let defaults = UserDefaults(suiteName:domain)!
+        defer { defaults.removePersistentDomain(forName:domain) }
+        let model = AppModel(defaults:defaults)
+        assert(model.example == .sky && model.direction == .zhEn)
+        model.homeTab = .practice
         func render(_ name:String, dark:Bool = false) throws {
             let home = NSHostingView(rootView:HomeView(app:model))
             let window = NSWindow(contentRect:NSRect(origin:.zero,size:home.fittingSize),
@@ -214,6 +221,7 @@ extension Checks {
             guard let sample = model.practiceView else { preconditionFailure("No practice page") }
             if model.practicing { sample.chosen = IndexSet(integersIn:1...3) }
             _ = try image(home,named:name)
+            assert(home.bounds.size == NSSize(width:824,height:500), "\(name) \(home.bounds)")
             assert(sample.bounds.size == Example.size)
             assert(sample.prefersDarkPaper == dark)
             if dark {
@@ -228,15 +236,34 @@ extension Checks {
                 assert(sample.readingResult!.plan(.replace).first!.fill.redComponent > 0.9)
             }
         }
+        func renderAccess(_ name:String) throws {
+            let panel = NSHostingView(rootView:AccessSettings(app:model))
+            let window = NSWindow(contentRect:NSRect(origin:.zero,size:panel.fittingSize),
+                                  styleMask:.borderless,backing:.buffered,defer:false)
+            window.contentView = panel
+            _ = try image(panel,named:name)
+            assert(panel.bounds.width == 408 && panel.bounds.height < 360)
+        }
+        model.languageStatus = { _ in .supported }
+        await model.checkLanguages()
         try render("home")
+        try renderAccess("home-permissions")
         model.practicing = true
         try render("home-practice")
         model.practicing = false
         model.hasPermission = true
         model.accessibilityReady = true
-        model.languagesReady = true
+        model.languageStatus = { _ in .installed }
+        await model.checkLanguages()
         try render("home-ready")
         try render("home-dark",dark:true)
+        try renderAccess("home-permissions-ready")
+        model.hasPermission = false
+        model.notice = AppModel.permissionHint
+        model.inputShortcut = "⌃ ⌥ ⇧ ⌘ I"
+        model.shortcut = "⌃ ⌥ ⇧ ⌘ T"
+        model.selectionShortcut = "⌃ ⌥ ⇧ ⌘ D"
+        try render("home-warning")
     }
 
     @MainActor static func checkBrand() throws {
@@ -266,9 +293,24 @@ extension Checks {
         #endif
         let name = info["CFBundleIconFile"] as! String
         let icon = NSImage(contentsOf:root.appendingPathComponent("Resources/\(name).icns"))!
-        let sizes = Set(icon.representations.map(\.pixelsWide))
-        assert(Set([16,32,64,128,256,512,1024]).isSubset(of:sizes))
-        assert(Brand.menuIcon.isTemplate && Brand.menuIcon.accessibilityDescription == "译镜")
+        for points in [16,32,128,256,512] {
+            for scale in [1,2] {
+                assert(icon.representations.contains {
+                    $0.size == NSSize(width:points,height:points) &&
+                    $0.pixelsWide == points * scale && $0.pixelsHigh == points * scale
+                })
+            }
+        }
+        let menuIcon = Brand.menuIcon
+        assert(menuIcon.isTemplate && menuIcon.accessibilityDescription == "译镜")
+        assert(menuIcon.size == NSSize(width:18,height:18))
+        // Check the rear outline and the transparent crossbar of the A.
+        let bitmap = NSBitmapImageRep(data:menuIcon.tiffRepresentation!)!
+        func alpha(_ x:Int,_ y:Int) -> CGFloat {
+            bitmap.colorAt(x:(2*x+1)*bitmap.pixelsWide/36,y:(2*y+1)*bitmap.pixelsHigh/36)!.alphaComponent
+        }
+        assert(alpha(1,6) > 0.75 && alpha(4,6) < 0.25)
+        assert(alpha(7,12) > 0.75 && alpha(11,12) < 0.25)
         NSApp.applicationIconImage = icon
         let row = NSView(frame:NSRect(x:0,y:0,width:144,height:36))
         for (index,appearance) in [NSAppearance.Name.aqua,.darkAqua].enumerated() {
@@ -289,16 +331,16 @@ extension Checks {
 
     @MainActor static func previewCheck() async throws {
         let line = TextLine(text:"Use the arrow keys to move between tabs.",rect:CGRect(x:10,y:10,width:306,height:18))
-        let input = Reading(size:CGSize(width:540,height:84),segments:[Paragraph(lines:[line])],otherText:[],pixels:nil)
+        let input = Reading(direction:.enZh,size:CGSize(width:540,height:84),segments:[Paragraph(lines:[line])],otherText:[],pixels:nil)
         if #available(macOS 26.4,*) {
             for quality in [false,true] {
-                let apple = OfflineTranslation.session(fluent:quality)
-                let output = try await Translator.run(input,route:.apple,apple:apple)
+                let apple = TranslationDirection.enZh.session(fluent:quality)
+                let output = try await Translator.run(input,route:.apple(.enZh),apple:apple)
                 assert(output[0]?.isEmpty == false)
                 print(quality ? "Apple quality preference" : "Apple speed preference",output[0]!)
             }
         }
-        let route = try TranslationRoute.configured(.deepL,key:"dummy")
+        let route = try TranslationRoute.configured(.deepL,direction:.enZh,key:"dummy")
         let final = "终稿 · 按方向键切换标签页。"
         let response = try JSONSerialization.data(withJSONObject:["translations":[["text":final]]])
         var seen = [String]()
@@ -330,39 +372,41 @@ extension Checks {
         let app = AppModel()
         app.hasPermission = true
         assert(!app.ready && app.route.engine == .apple)
-        let deepL = try TranslationRoute.configured(.deepL,key:"test:fx")
-        let pro = try TranslationRoute.configured(.deepL,key:"test")
-        let local = try TranslationRoute.configured(.ollama,model:"test-model",key:"ignore-me")
-        let chat = try TranslationRoute.configured(.chat,endpoint:"https://example.org/v1/chat/completions",
+        let deepL = try TranslationRoute.configured(.deepL,direction:.enZh,key:"test:fx")
+        let pro = try TranslationRoute.configured(.deepL,direction:.enZh,key:"test")
+        let local = try TranslationRoute.configured(.ollama,direction:.enZh,model:"test-model",key:"ignore-me")
+        let chat = try TranslationRoute.configured(.chat,direction:.enZh,endpoint:"https://example.org/v1/chat/completions",
                                                    model:"test-model",key:"test")
         assert(deepL.url?.host == "api-free.deepl.com" && pro.url?.host == "api.deepl.com")
         assert(local.key.isEmpty && local.url?.host == "127.0.0.1")
         for endpoint in ["http://example.org/api","https://example.org/","https://user@example.org/chat",
                          "https://example.org/api?key=x","https://example.org/api#secret","file:///tmp/file"] {
-            assert((try? TranslationRoute.configured(.chat,endpoint:endpoint,model:"m",key:"t")) == nil)
+            assert((try? TranslationRoute.configured(.chat,direction:.enZh,endpoint:endpoint,model:"m",key:"t")) == nil)
         }
-        assert((try? TranslationRoute.configured(.deepL,key:" ")) == nil)
-        assert((try? TranslationRoute.configured(.deepL,key:"one\ntwo")) == nil)
-        assert((try? TranslationRoute.configured(.ollama,model:"model:cloud")) == nil)
+        assert((try? TranslationRoute.configured(.deepL,direction:.enZh,key:" ")) == nil)
+        assert((try? TranslationRoute.configured(.deepL,direction:.enZh,key:"one\ntwo")) == nil)
+        assert((try? TranslationRoute.configured(.ollama,direction:.enZh,model:"model:cloud")) == nil)
 
-        for route in [deepL,local,chat,TranslationRoute.apple] {
+        for route in [deepL,local,chat,TranslationRoute.apple(.enZh)] {
             app.practicing = true
             app.route = route
             assert(!app.practicing)
             if route.engine != .apple { assert(app.ready && app.livePractice) }
-            app.languagesReady = true
+            app.languageStatus = { _ in .installed }
+            await app.checkLanguages()
             let view = NSHostingView(rootView:EngineSettings(app:app))
             let container = NSWindow(contentRect:NSRect(origin:.zero,size:view.fittingSize),styleMask:.borderless,backing:.buffered,defer:false)
             container.contentView = view
             _ = try image(view,named:"settings-"+route.engine.rawValue)
-            app.languagesReady = false
+            app.languageStatus = { _ in .supported }
+            await app.checkLanguages()
         }
 
         func reading(_ strings:[String]) -> Reading {
             let segments = strings.enumerated().map { i,text in
                 Paragraph(lines:[TextLine(text:text,rect:CGRect(x:8,y:i*56+8,width:340,height:20))])
             }
-            return Reading(size:CGSize(width:550,height:strings.count*56),segments:segments,otherText:[],pixels:nil)
+            return Reading(direction:.enZh,size:CGSize(width:550,height:strings.count*56),segments:segments,otherText:[],pixels:nil)
         }
         let first = "Select a branch to publish."
         let second = "Changes apply to this branch only."
@@ -489,13 +533,13 @@ extension Checks {
         let example = Example.web
         let cg = example.image()
         let order = [0,3,1,4,2,5]
-        let reading = Reading(size:Example.size,segments:order.map { example.entries[$0].paragraph },otherText:[],pixels:Pixels(cg,size:Example.size))
+        let reading = Reading(direction:.enZh,size:Example.size,segments:order.map { example.entries[$0].paragraph },otherText:[],pixels:Pixels(cg,size:Example.size))
         let values = Dictionary(uniqueKeysWithValues:order.enumerated().map { ($0.offset,example.entries[$0.element].translation) })
         let result = Typesetter(reading:reading,translations:values)
         assert(reading.columns == [[0,2,4],[1,3,5]])
         let plan = TranslationPlan(reading)
         assert(plan.sections == [0..<3,3..<6] && plan.pending == example.entries.map { $0.paragraph.text })
-        let fake = try TranslationRoute.configured(.deepL,key:"test")
+        let fake = try TranslationRoute.configured(.deepL,direction:.enZh,key:"test")
         let remote = try await Translator.run(reading,route:fake,transport:{ request in
             let body = try JSONSerialization.jsonObject(with:request.httpBody!) as! [String:Any]
             let texts = body["text"] as! [String]

@@ -19,7 +19,7 @@ mkdir -p .build/cache "$(dirname "$APP")"
 STAGE="$(mktemp -d "$PWD/.build/package.XXXXXX")/译镜.app"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp Resources/Info.plist "$STAGE/Contents/Info.plist"
-cp Resources/AppIcon.icns "$STAGE/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/MenuBarIcon.svg "$STAGE/Contents/Resources/"
 ./Tools/embed-sparkle.sh "$SPARKLE" "$STAGE" "$SIGNER"
 swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx15.0" \
     -F "$SPARKLE" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \

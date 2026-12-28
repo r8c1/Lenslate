@@ -159,6 +159,17 @@ h1 {
 /* Shortcuts, translation options and downloads. */
 h2 { font-size: clamp(36px, 3.7vw, 56px); line-height: 1.23; letter-spacing: -.035em; font-weight: 700 }
 h2 + p { margin-top: 22px; font-size: 18px; color: var(--muted); line-height: 1.8 }
+.input-showcase {
+  display: grid; grid-template-columns: 57% 1fr; gap: 7%; align-items: center;
+  padding-block: clamp(52px, 6vw, 90px); border-bottom: 1px solid var(--line);
+}
+.input-showcase a { grid-area: 1 / 1; cursor: zoom-in }
+.input-showcase img {
+  width: 100%; height: auto; border-radius: 14px;
+  box-shadow: 0 0 0 1px #14264118, 0 16px 42px #1637591c;
+}
+.input-showcase strong { white-space: nowrap; color: var(--ink) }
+.input-showcase p + p { margin-top: 14px; color: var(--muted); line-height: 1.8 }
 .shortcuts, .engines .wrap, .faq { display: grid; grid-template-columns: 40% 1fr; gap: 9%; padding-block: clamp(85px, 9vw, 144px) }
 .shortcuts { padding-top: 80px }
 .key-list { margin-top: 30px }
@@ -256,6 +267,8 @@ footer a { gap: 4px }
   .demo { margin-top: 34px }
 }
 @media (max-width: 840px) {
+  .input-showcase { grid-template-columns: 1fr; gap: 28px }
+  .input-showcase a { grid-area: auto }
   .nav { height: 74px }
   .brand b { font-size: 20px }
   .brand span { font-size: 17px }

@@ -126,7 +126,7 @@ import QuartzCore
         guard fixture.isCurrent, fixture.role == kAXTextAreaRole, fixture.command(0) else { return false }
         defer { if fixture.isCurrent { fixture.command(13) } }
         try await Task.sleep(for:.milliseconds(240))
-        let controller = SelectionController()
+        let controller = SelectionController(route:.apple(.enZh))
         controller.languagesReady = { true }
         controller.fetch = { pid in
             guard pid == fixture.pid, fixture.isCurrent else { throw SelectionFailure.changed }
@@ -179,7 +179,7 @@ import QuartzCore
     static func run() async throws -> Bool {
         guard AXIsProcessTrusted() else { print("No AX access. No documents opened."); return false }
         guard #available(macOS 26,*),
-              await LanguageAvailability().status(from:OfflineTranslation.en,to:OfflineTranslation.zh) == .installed
+              await LanguageAvailability().status(from:TextLanguage.english.locale,to:TextLanguage.chinese.locale) == .installed
         else { print("Missing Apple offline model."); return false }
         let path = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
             .appendingPathComponent(".build/selection-fixtures")
@@ -204,7 +204,7 @@ import QuartzCore
                 }
                 try await Task.sleep(for:.milliseconds(300))
                 let role = fixture.role
-                let controller = SelectionController()
+                let controller = SelectionController(route:.apple(.enZh))
                 controller.languagesReady = { true }
                 controller.fetch = { pid in
                     guard pid == fixture.pid, fixture.isCurrent else { throw SelectionFailure.changed }

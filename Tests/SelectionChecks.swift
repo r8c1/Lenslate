@@ -71,14 +71,14 @@ extension Checks {
             }
         }
         checkSelectionMovement()
-        let card = SelectionController(visible:false)
+        let card = SelectionController(visible:false,route:.apple(.enZh))
         var permits = false, snapshots = 0
         var pid:pid_t = 123456
         let model = AppModel()
         var recording = true
         model.screenAccess = { recording }
         model.selectionAccess = { permits }
-        model.languageStatus = { .installed }
+        model.languageStatus = { _ in .installed }
         model.refreshAccess()
         assert(!model.accessibilityReady && model.hasPermission)
         model.captureBlocked()
@@ -116,11 +116,11 @@ extension Checks {
             card.current?.command?(.capture)
         }
         assert(snapshots == 2 && board.string(forType:.string) == "unchanged")
-        let routes = [try TranslationRoute.configured(.deepL,key:"test",preview:false),
-            try TranslationRoute.configured(.ollama,model:"test",preview:false),
-            try TranslationRoute.configured(.chat,endpoint:"https://example.org/chat",model:"test",key:"test",preview:false)]
+        let routes = [try TranslationRoute.configured(.deepL,direction:.enZh,key:"test",preview:false),
+            try TranslationRoute.configured(.ollama,direction:.enZh,model:"test",preview:false),
+            try TranslationRoute.configured(.chat,direction:.enZh,endpoint:"https://example.org/chat",model:"test",key:"test",preview:false)]
         let text = "Save\r\n\r\nDo not delete https://private.example/file."
-        let plain = Reading(selectedText:text)
+        let plain = Reading(direction:.enZh,selectedText:text)
         assert(plain.pixels == nil && plain.columns == [[0,1]])
         assert(OfflineTranslation.technicalWord(" Configuration ") == "配置")
         assert(OfflineTranslation.technicalWord("Open the configuration file.") == nil)
@@ -252,10 +252,10 @@ extension Checks {
         guard let screen = NSScreen.main else { return }
         let visible = screen.visibleFrame
         let mouse = CGPoint(x:visible.midX,y:visible.midY)
-        let card = SelectionCard(pid:123456,route:.apple,mouse:mouse)
+        let card = SelectionCard(pid:123456,route:.apple(.enZh),mouse:mouse)
         let anchor = SelectionAnchor(bounds:nil,mouse:mouse,primaryTop:visible.maxY,screens:[visible])
         card.anchor = anchor
-        card.result = Typesetter(reading:Reading(selectedText:"First.\nSecond."),translations:[:])
+        card.result = Typesetter(reading:Reading(direction:.enZh,selectedText:"First.\nSecond."),translations:[:])
         card.phase = .confirm
         let panel = SelectionPanel(card:card)
         defer { panel.dismiss() }
@@ -289,7 +289,7 @@ extension Checks {
     }
 
     @MainActor static func selectedApple() async throws {
-        let selection = SelectionController(visible:false)
+        let selection = SelectionController(visible:false,route:.apple(.enZh))
         selection.trusted = { true }
         selection.frontmost = { 123456 }
         selection.languagesReady = { true }

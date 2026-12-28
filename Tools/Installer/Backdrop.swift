@@ -55,7 +55,7 @@ func draw() {
     }
     color(0x195469,0.14).setFill()
     CGRect(x:83,y:309,width:494,height:1).fill()
-    text("安装后，从「应用程序」打开译镜即可开始框选。",y:335,size:13,weight:.medium,ink:color(0x446572))
+    text("安装后，从「应用程序」打开译镜即可输入翻译。",y:335,size:13,weight:.medium,ink:color(0x446572))
 }
 
 for scale in [1,2] {

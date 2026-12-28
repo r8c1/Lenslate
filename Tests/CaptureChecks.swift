@@ -57,7 +57,7 @@ import QuartzCore
                 fixture.display()
                 try await Task.sleep(for:.milliseconds(80))
             }
-            controller.start()
+            controller.start(route:.apple(.enZh))
             guard let view = controller.testViews.first, let host = view.window else { throw ReaderError.displayGone }
             func event(_ kind:NSEvent.EventType, _ x:CGFloat, _ y:CGFloat) -> NSEvent {
                 NSEvent.mouseEvent(with:kind,location:CGPoint(x:x,y:frame.height-y),modifierFlags:[],
@@ -97,7 +97,7 @@ import QuartzCore
         }
 
         // Verify both visible results and interrupted in-flight requests with a pin present.
-        let pinReading = Reading(size:CGSize(width:360,height:65),segments:[
+        let pinReading = Reading(direction:.enZh,size:CGSize(width:360,height:65),segments:[
             Paragraph(lines:[TextLine(text:"A local copy.",rect:CGRect(x:8,y:4,width:120,height:18))])
         ],otherText:[],pixels:nil)
         controller.presentPin(result:Typesetter(reading:pinReading,translations:[0:"本地副本。"]),
@@ -115,7 +115,7 @@ import QuartzCore
                     throw NSError(domain:SCStreamErrorDomain,code:SCStreamError.Code.userDeclined.rawValue)
                 }
             }
-            controller.start()
+            controller.start(route:.apple(.enZh))
             let view = controller.testViews[0]
             let panel = view.window!
             view.choosing = false
@@ -131,7 +131,7 @@ import QuartzCore
             switch i%4 {
             case 0: view.keyDown(with:key)
             case 1:
-                controller.start()
+                controller.start(route:.apple(.enZh))
                 view.onSelected?(view.bounds)
                 view.onCancel?()
                 guard controller.active, controller.testViews.first !== view else { throw ReaderError.displayGone }
@@ -145,12 +145,12 @@ import QuartzCore
             try await Task.sleep(for:.milliseconds(30))
         }
         guard captures == 0 else { throw ReaderError.displayGone }
-        controller.start()
-        controller.currentRoute = { try! TranslationRoute.configured(.deepL,key:"mock",preview:false) }
+        controller.start(route:.apple(.enZh))
+        controller.currentRoute = { try! TranslationRoute.configured(.deepL,direction:.enZh,key:"mock",preview:false) }
         controller.testViews[0].onSelected?(frame)
         guard !controller.active, captures == 0, controller.hasPin else { throw ReaderError.displayGone }
         controller.currentRoute = nil
-        controller.start()
+        controller.start(route:.apple(.enZh))
         let last = controller.testViews[0]
         last.onSelected?(last.bounds)
         try await Task.sleep(for:.milliseconds(120))

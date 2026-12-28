@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p .build/cache
+cp Resources/MenuBarIcon.svg .build/
 sparkle="$(./Tools/sparkle.sh)"
 framework=(-F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$sparkle")
 if [[ "${1:-}" == "--screens" ]]; then
@@ -26,5 +27,5 @@ if [[ "${1:-}" == "--performance" ]]; then
     exec .build/Performance
 fi
 swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx15.0" \
-   -module-cache-path "$PWD/.build/cache" "${framework[@]}" -D CHECKS Sources/*.swift Tests/Checks.swift Tests/Reliability.swift Tests/SelectionChecks.swift -o .build/Checks
+   -module-cache-path "$PWD/.build/cache" "${framework[@]}" -D CHECKS Sources/*.swift Tests/Checks.swift Tests/InputChecks.swift Tests/LanguageChecks.swift Tests/Reliability.swift Tests/SelectionChecks.swift -o .build/Checks
 .build/Checks

@@ -10,11 +10,11 @@ extension Checks {
         let title = block("A guide to managing your offline reading list",20,10,600)
         let columns = [block("First, choose an article.",20,60), block("Switch to airplane mode.",404,72),
                        block("Then save it.",20,130), block("Finally, open the article.",404,142)]
-        let page = Reading(size:Example.size, segments:[title]+columns, otherText:[], pixels:nil)
+        let page = Reading(direction:.enZh,size:Example.size, segments:[title]+columns, otherText:[], pixels:nil)
         let mixed = block("Open https://example.com to continue.",20,30)
-        assert(mixed.lines[0].translatable)
+        assert(ProtectedText.classify(mixed.lines[0].text,source:.english) == .prose)
         assert(page.columns == [[0],[1,3],[2,4]])
-        let fake = try TranslationRoute.configured(.deepL,key:"test")
+        let fake = try TranslationRoute.configured(.deepL,direction:.enZh,key:"test")
         let order = [0,1,3,2,4]
         let labels = page.segments.map(\.text)
         var batches = [[String]]()
@@ -36,22 +36,22 @@ extension Checks {
         }
         let caption = block("Figure 1. Another set of instructions",25,180,635)
         let bottom = columns.map { block($0.text,Int($0.rect.minX),Int($0.rect.minY)+200) }
-        let split = Reading(size:CGSize(width:768,height:400),segments:columns+[caption]+bottom,otherText:[],pixels:nil)
+        let split = Reading(direction:.enZh,size:CGSize(width:768,height:400),segments:columns+[caption]+bottom,otherText:[],pixels:nil)
         assert(split.columns == [[0,2],[1,3],[4],[5,7],[6,8]])
         let table = [block("Name",5,10),block("Status",400,10),block("Alpha",5,40),
                      block("Active",400,40),block("Beta",5,70),block("Disabled",400,70)]
-        assert(Reading(size:Example.size,segments:table,otherText:[],pixels:nil).columns == [[0,1,2,3,4,5]])
-        let smallTable = Reading(size:Example.size,segments:[
+        assert(Reading(direction:.enZh,size:Example.size,segments:table,otherText:[],pixels:nil).columns == [[0,1,2,3,4,5]])
+        let smallTable = Reading(direction:.enZh,size:Example.size,segments:[
             block("Storage",5,10),block("Document",5,65),block("Minimum space",400,63),
             block("Local archive",5,100),block("250 MB required",400,99)],otherText:[],pixels:nil)
         assert(smallTable.columns == [[0,1,2,3,4]])
         assert(TranslationPlan(smallTable).direct[1] == "文档")
-        let alignedProse = Reading(size:Example.size,segments:[
+        let alignedProse = Reading(direction:.enZh,size:Example.size,segments:[
             block("Open the book.",5,25),block("Save a copy.",400,25),
             block("Turn the page.",5,70),block("Close the book.",400,70)],otherText:[],pixels:nil)
         assert(alignedProse.columns == [[0,2],[1,3]])
         try await protectedChecks(route:fake)
-        let tiny = Reading(size:CGSize(width:300,height:110),
+        let tiny = Reading(direction:.enZh,size:CGSize(width:300,height:110),
             segments:[block("Save",10,14,40),block("Retry",260,90,36)],otherText:[],pixels:nil)
         let full = Typesetter(reading:tiny,translations:[0:"保存",1:"重新尝试刚才失败的操作"])
         assert(full.plan(.bilingual).map(\.segmentID) == [0])
@@ -83,7 +83,7 @@ extension Checks {
             let segments = lines.enumerated().map { i,s in
                 Paragraph(lines:[TextLine(text:s,rect:CGRect(x:10,y:i*50,width:600,height:20))])
             }
-            return Reading(size:CGSize(width:700,height:lines.count*50),segments:segments,otherText:[],pixels:nil)
+            return Reading(direction:.enZh,size:CGSize(width:700,height:lines.count*50),segments:segments,otherText:[],pixels:nil)
         }
         let url = "https://private.example/path?q=secret&n=5"
         let lines = ["Open \(url) to continue.",url,"Use --no-cache for 20 MB.",
@@ -106,10 +106,10 @@ extension Checks {
         assert(lone.isEmpty)
         let sample = "Put \"~/Library/Application Support\" in C:\\Temp\\test.ini and use --output=private.json."
         for s in ["Let users choose a new path.", "Import photos from ~/private.", "Git is installed."] {
-            assert(ProtectedText.classify(s) == .prose)
+            assert(ProtectedText.classify(s,source:.english) == .prose)
         }
         for s in ["let user = value", "import Foundation", "export TOKEN=test", "git add path"] {
-            assert(ProtectedText.classify(s) == .verbatim)
+            assert(ProtectedText.classify(s,source:.english) == .verbatim)
         }
         let spaced = "Use --token secret987 and --config config.json with --no-cache if needed."
         let args = ProtectedText(spaced)
@@ -136,7 +136,7 @@ extension Checks {
         interrupted.markUnfinished("超时")
         assert(interrupted.failures.keys.sorted() == [0,2,3] && interrupted.translations[5] == "保存")
         assert(partial.text(for:.both).hasPrefix(lines[0]) && partial.translations[3] == translated[3])
-        let same = try await partial.retry(0,route:.apple,transport:{ _ in fatalError("Route changed") })
+        let same = try await partial.retry(0,route:.apple(.enZh),transport:{ _ in fatalError("Route changed") })
         assert(same.translations == partial.translations)
         let complete = try await partial.retry(0,route:route,transport:{ request in
             let body = try JSONSerialization.jsonObject(with:request.httpBody!) as! [String:Any]
@@ -150,8 +150,8 @@ extension Checks {
         // The next batch may use a previous translation as context. It must
         // never use the version in which private values have been restored.
         let multi = reading((0..<11).map { "More details about group \($0)." } + [lines[0],lines[3]])
-        let chat = try TranslationRoute.configured(.chat,endpoint:"https://test.example/chat",model:"test",key:"test")
-        let local = try TranslationRoute.configured(.ollama,model:"test")
+        let chat = try TranslationRoute.configured(.chat,direction:.enZh,endpoint:"https://test.example/chat",model:"test",key:"test")
+        let local = try TranslationRoute.configured(.ollama,direction:.enZh,model:"test")
         for engine in [chat,local] {
             var calls = 0
             let map = try await Translator.run(multi,route:engine,transport:{ req in
@@ -177,7 +177,7 @@ extension Checks {
         area.selection = area.bounds
         area.choosing = false
         let icon = CGRect(x:1378,y:10,width:32,height:32)
-        let withIcon = Reading(size:area.bounds.size,segments:full.reading.segments,otherText:[icon],pixels:nil)
+        let withIcon = Reading(direction:.enZh,size:area.bounds.size,segments:full.reading.segments,otherText:[icon],pixels:nil)
         area.result = Typesetter(reading:withIcon,translations:full.translations)
         area.paints = full.plan(.bilingual)
         area.installBar()
@@ -235,8 +235,8 @@ extension Checks {
                     line("Do not delete your local copy.",25,178)
                 }
             }
-            let reading = try await OCR.read(sheet,size:Example.size)
-            let values = try await Translator.run(reading,route:.apple,apple:OfflineTranslation.session(fluent:false))
+            let reading = try await OCR.read(sheet,size:Example.size,direction:.enZh)
+            let values = try await Translator.run(reading,route:.apple(.enZh),apple:TranslationDirection.enZh.session(fluent:false))
             let result = Typesetter(reading:reading,translations:values)
             let original = result.text(for:.source)
             let translation = result.text(for:.target)

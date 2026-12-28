@@ -5,11 +5,13 @@ import AppKit
 extension Reading {
     var columns: [[Int]] {
         if selectionText != nil { return [Array(segments.indices)] }
+        let rtl = direction.source.rightToLeft
         let boxes = segments.map(\.rect)
         func divide(_ indices:[Int], depth:Int) -> [[Int]] {
             let order = indices.sorted {
                 let a = boxes[$0], b = boxes[$1]
-                return a.minY == b.minY ? a.minX < b.minX : a.minY < b.minY
+                if a.minY != b.minY { return a.minY < b.minY }
+                return rtl ? a.maxX > b.maxX : a.minX < b.minX
             }
             guard indices.count >= 4, depth < 3 else { return [order] }
             // A short table can have a one-line heading narrower than
@@ -54,7 +56,9 @@ extension Reading {
             let left = Array(horizontal.prefix(cut)), rightIDs = Array(horizontal.dropFirst(cut))
             let a = region(left), b = region(rightIDs)
             guard min(a.maxY,b.maxY) > max(a.minY,b.minY) else { return [order] }
-            return divide(left,depth:depth+1) + divide(rightIDs,depth:depth+1)
+            let first = rtl ? rightIDs : left
+            let second = rtl ? left : rightIDs
+            return divide(first,depth:depth+1) + divide(second,depth:depth+1)
         }
         return divide(Array(segments.indices),depth:0)
     }
@@ -76,12 +80,12 @@ extension Reading {
                 let text = segments[id].text
                 guard text.count <= 24 else { return nil }
                 if rows.count == 2 {
-                    guard !text.hasSuffix("."), !text.hasSuffix("?"), !text.hasSuffix("!"),
+                    guard !".?!。？！".contains(text.last ?? "."),
                           abs(boxes[grid[0][column]].minX-boxes[id].minX) <= 6 else { return nil }
                 }
             }
         }
-        return title + grid.flatMap { $0 }
+        return title + grid.flatMap { direction.source.rightToLeft ? Array($0.reversed()) : $0 }
     }
 }
 

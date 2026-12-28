@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="158 158 680 680" style="color:#000" role="img" aria-label="Lenslate">
+  <!-- Rear outline stops 32 units before the front card. -->
+  <path d="M352 584 H308 A92 92 0 0 1 216 492 V308 A92 92 0 0 1 308 216
+           H492 A92 92 0 0 1 584 308 V352"
+        fill="none" stroke="currentColor" stroke-width="40"/>
+  <!-- Expand the A's 48-unit stroke into a cutout. AppKit rasterizes SVG
+       masks at small sizes, but this compound path stays sharp at any scale. -->
+  <path fill="currentColor" fill-rule="evenodd"
+        d="M488 384 H696 A104 104 0 0 1 800 488 V696 A104 104 0 0 1 696 800
+           H488 A104 104 0 0 1 384 696 V488 A104 104 0 0 1 488 384 Z
+           M569.774 472.945 A24 24 0 0 1 614.226 472.945
+           L702.226 688.945 A24 24 0 0 1 657.774 707.055
+           L634.529 650 H549.471
+           L526.226 707.055 A24 24 0 0 1 481.774 688.945 Z
+           M592 545.61 L614.974 602 H569.026 Z"/>
+</svg>

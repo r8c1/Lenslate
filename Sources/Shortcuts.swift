@@ -1,11 +1,25 @@
 import SwiftUI
 import Carbon.HIToolbox
 
-enum ShortcutAction: CaseIterable {
-    case capture, selection
-    var title:String { self == .capture ? "框选" : "划词" }
-    var preference:String { self == .capture ? "captureShortcut.v1" : "selectionShortcut.v1" }
-    var initial:Shortcut { self == .capture ? .standard : Shortcut(key:"D",shift:false) }
+enum ShortcutAction: String, CaseIterable {
+    // Register existing bindings before the new default on upgrade.
+    case capture, selection, input
+    var title:String {
+        switch self {
+        case .capture: return "框选"
+        case .selection: return "划词"
+        case .input: return "输入"
+        }
+    }
+    var settingsTitle:String { self == .input ? "输入翻译快捷键" : title+"快捷键" }
+    var preference:String { rawValue+"Shortcut.v1" }
+    var initial:Shortcut {
+        switch self {
+        case .capture: return .standard
+        case .selection: return Shortcut(key:"D",shift:false)
+        case .input: return Shortcut(key:"I")
+        }
+    }
 }
 
 struct Shortcut: Codable, Equatable {
@@ -48,7 +62,7 @@ struct ShortcutSettings: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
-                Text(app.shortcutAction.title+"快捷键").font(.system(size:20,weight:.semibold))
+                Text(app.shortcutAction.settingsTitle).font(.system(size:20,weight:.semibold))
                 Spacer()
                 Keycaps(keys:app.draftShortcut.display)
             }
@@ -71,7 +85,11 @@ struct ShortcutSettings: View {
                     Text(app.shortcutError).foregroundStyle(Palette.warning)
                 }
             }.padding(16).paperPanel()
-            if app.shortcutAction == .capture {
+            switch app.shortcutAction {
+            case .input:
+                Text("在任意应用中按下快捷键，打开输入翻译并聚焦原文框。按 ⌘ 回车翻译。")
+                    .foregroundStyle(Palette.secondary)
+            case .capture:
                 HStack(spacing:8) {
                     Keycaps(keys:"P")
                     Text("固定译文")
@@ -80,8 +98,8 @@ struct ShortcutSettings: View {
                     Keycaps(keys:"回车").padding(.leading,8)
                     Text("下次框选时复用上次选区")
                 }.foregroundStyle(Palette.secondary)
-            } else {
-                Text("在其他应用中选中英文，再按划词快捷键。首次使用需要允许辅助功能。")
+            case .selection:
+                Text("在其他应用中选中文字，再按划词快捷键。首次使用需要允许辅助功能。")
                     .foregroundStyle(Palette.secondary)
             }
             Divider()
@@ -140,7 +158,6 @@ final class HotKeys {
             return noErr
         },1,&type,Unmanaged.passUnretained(self).toOpaque(),&handler)
         guard status == noErr, registerDefaults else { return }
-        // A user upgrading with an existing ⌥D capture binding keeps it.
         for action in ShortcutAction.allCases { _ = install(.load(action),for:action) }
     }
 

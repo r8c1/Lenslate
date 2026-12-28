@@ -16,6 +16,7 @@ enum SelectionCommand {
 @MainActor final class SelectionCard: ObservableObject {
     let pid: pid_t
     let routeID: UUID
+    let direction: TranslationDirection
     let engine: Engine
     let destination: String
     let mouse: CGPoint
@@ -31,6 +32,7 @@ enum SelectionCommand {
     init(pid:pid_t,route:TranslationRoute,mouse:CGPoint) {
         self.pid = pid
         routeID = route.id
+        direction = route.direction
         engine = route.engine
         self.mouse = mouse
         destination = route.url?.absoluteString ?? route.displayName
@@ -58,12 +60,13 @@ enum SelectionCommand {
 }
 
 @MainActor final class SelectionController {
-    var route: () -> TranslationRoute = { .apple }
+    var route: () -> TranslationRoute
     var frontmost: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     var trusted: () -> Bool = { AXIsProcessTrusted() }
     var fetch: (pid_t) async throws -> SelectedText = { try await SelectionReader.frontSelection(pid:$0) }
     var transport: TranslationAPI.Transport = TranslationAPI.send
     var languagesReady: () -> Bool = { false }
+    var languageStatus: (TranslationDirection) async -> LanguageAvailability.Status = { await $0.status() }
     var onAccessChange: ((Bool) -> Void)?
     var onCapture: (() -> Void)?
     var onHome: (() -> Void)?
@@ -75,7 +78,10 @@ enum SelectionCommand {
     private var timeout: Task<Void,Never>?
     private let visible: Bool
 
-    init(visible:Bool = true) { self.visible = visible }
+    init(visible:Bool = true, route:TranslationRoute = .apple(.zhEn)) {
+        self.visible = visible
+        self.route = { route }
+    }
 
     private func checkAccess(_ card:SelectionCard) -> Bool {
         let allowed = trusted()
@@ -109,7 +115,7 @@ enum SelectionCommand {
                 }
                 self.timeout?.cancel()
                 card.anchor = self.anchor(card,bounds:selection.bounds)
-                let reading = Reading(selectedText:selection.text)
+                let reading = Reading(direction:card.direction,selectedText:selection.text)
                 card.result = Typesetter(reading:reading,translations:[:],routeID:card.routeID)
                 if reading.verbatim.count == reading.segments.count {
                     self.finish(card,.finished)
@@ -201,9 +207,11 @@ enum SelectionCommand {
         armTimeout(card,seconds:120)
         work = Task { [weak self] in
             guard let self, self.current === card else { return }
-            if card.engine == .apple && !self.languagesReady() {
-                let status = await LanguageAvailability().status(from:OfflineTranslation.en,to:OfflineTranslation.zh)
+            if card.engine == .apple {
+                // The user can remove a pack in System Settings while the menu bar app is idle.
+                let status = await self.languageStatus(card.direction)
                 guard self.current === card, !Task.isCancelled else { return }
+                guard self.route().id == card.routeID, self.frontmost() == card.pid else { self.stop(); return }
                 guard status == .installed else { self.finish(card,.problem(.language)); return }
             }
             if #unavailable(macOS 26), card.engine == .apple {

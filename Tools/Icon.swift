@@ -11,25 +11,23 @@ guard let source = CGImageSourceCreateWithURL(master as CFURL,nil),
       let artwork = CGImageSourceCreateImageAtIndex(source,0,nil) else {
     fatalError("无法载入 Artwork/Lenslate.png")
 }
-precondition(artwork.width == 1254 && artwork.height == 1254, "请核对母版的透明边距")
-// Bounds at 50% alpha, measured from the lower left of the transparent master.
-// Fit the tile, including its thin metal edge, to the macOS icon grid.
-let tile = CGRect(x:48,y:57,width:1150,height:1133)
-let sx = 824/tile.width, sy = 824/tile.height
-let artRect = CGRect(x:100-tile.minX*sx, y:100-tile.minY*sy,
-                     width:CGFloat(artwork.width)*sx, height:CGFloat(artwork.height)*sy)
+// The supplied master already includes the macOS margins and card shadow.
+precondition(artwork.width == 1024 && artwork.height == 1024, "请使用 1024 × 1024 的透明母版")
 for edge in [16,32,128,256,512] {
     for mult in [1,2] {
         let n = edge*mult
+        let name = "icon_\(edge)x\(edge)\(mult == 1 ? "" : "@2x").png"
+        let output = folder.appendingPathComponent(name)
+        if n == artwork.width {
+            try Data(contentsOf:master).write(to:output,options:.atomic)
+            continue
+        }
         let ctx = CGContext(data:nil,width:n,height:n,bitsPerComponent:8,bytesPerRow:0,
                             space:CGColorSpace(name:CGColorSpace.sRGB)!,
                             bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
-        ctx.scaleBy(x:CGFloat(n)/1024,y:CGFloat(n)/1024)
         ctx.interpolationQuality = .high
-        ctx.setShadow(offset:CGSize(width:0,height:-10),blur:18,color:CGColor(gray:0,alpha:0.18))
-        ctx.draw(artwork,in:artRect)
+        ctx.draw(artwork,in:CGRect(x:0,y:0,width:n,height:n))
         let image = NSBitmapImageRep(cgImage:ctx.makeImage()!)
-        let name = "icon_\(edge)x\(edge)\(mult == 1 ? "" : "@2x").png"
-        try image.representation(using:.png,properties:[:])!.write(to:folder.appendingPathComponent(name),options:.atomic)
+        try image.representation(using:.png,properties:[:])!.write(to:output,options:.atomic)
     }
 }

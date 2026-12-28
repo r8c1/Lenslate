@@ -85,7 +85,14 @@ final class PracticeView: NSView {
     var onToggle: (() -> Void)?
     var onChange: ((Bool) -> Void)?
     var livePractice = false
-    var route = TranslationRoute.apple
+    var route = TranslationRoute.apple(.zhEn) {
+        didSet {
+            guard oldValue.id != route.id else { return }
+            resetReading()
+            pagePixels = nil
+            peek = false; start = nil; rect = .zero
+        }
+    }
     var previewAvailable = false
     var onStatus: ((String) -> Void)?
     private(set) var trial: Task<Void,Never>?
@@ -112,12 +119,10 @@ final class PracticeView: NSView {
         pagePixels = nil
         needsDisplay = true
     }
-    let pairs = [
-        ("Viewing the night sky","观赏夜空"),
-        ("Give your eyes 20 minutes to adjust to the dark.","留出 20 分钟，让眼睛适应黑暗。"),
-        ("Use a red light to read your star chart.","用红光灯查看星图。"),
-        ("Look north to find the Big Dipper.","朝北望去，寻找北斗七星。")
-    ]
+    var pairs: [(String,String)] {
+        let notes = route.direction.notes
+        return Array(zip(notes.0.lines,notes.1.lines))
+    }
     var lines: [TextLine] {
         pairs.enumerated().map { index, pair in
             let size = (pair.0 as NSString).size(withAttributes: [.font: font(index)])
@@ -125,7 +130,14 @@ final class PracticeView: NSView {
         }
     }
     func font(_ i: Int) -> NSFont {
-        i == 0 ? NSFont(name:"Georgia",size:28) ?? .systemFont(ofSize:28,weight:.semibold) : .systemFont(ofSize:16)
+        let base: NSFont
+        if i == 0, route.direction.source.code == "en" {
+            base = NSFont(name:"Georgia",size:28) ?? .systemFont(ofSize:28,weight:.semibold)
+        } else {
+            base = i == 0 ? .systemFont(ofSize:26,weight:.semibold) : .systemFont(ofSize:16)
+        }
+        let width = (pairs[i].0 as NSString).size(withAttributes:[.font:base]).width
+        return width > 438 ? NSFontManager.shared.convert(base,toSize:floor(base.pointSize*438/width)) : base
     }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
     override func updateTrackingAreas() {
@@ -145,14 +157,14 @@ final class PracticeView: NSView {
     var readingResult: Typesetter? {
         if let liveResult { return liveResult }
         guard !chosen.isEmpty else { return nil }
-        let entries = example.entries
+        let entries = example.entries(direction:route.direction)
         let all = example == .sky ? lines.map { Paragraph(lines:[$0]) } : entries.map(\.paragraph)
         var protected = all.indices.filter { !chosen.contains($0) }.map { all[$0].rect }
         if example == .sky { protected.append(CGRect(x:bounds.width-282,y:0,width:282,height:bounds.height)) }
         if pagePixels == nil && (example != .sky || darkPaper) {
             pagePixels = Pixels(sampleImage(),size:Example.size)
         }
-        let page = Reading(size:Example.size,segments:chosen.map { all[$0] },otherText:protected,pixels:pagePixels)
+        let page = Reading(direction:route.direction,size:Example.size,segments:chosen.map { all[$0] },otherText:protected,pixels:pagePixels)
         let translations = Dictionary(uniqueKeysWithValues:chosen.enumerated().map { id,index in
             (id, example == .sky ? pairs[index].1 : entries[index].translation)
         })
@@ -198,7 +210,7 @@ final class PracticeView: NSView {
         needsDisplay = true
     }
     private func drawPage() {
-        if example == .sky { drawSky() } else { example.draw(dark:darkPaper) }
+        if example == .sky { drawSky() } else { example.draw(direction:route.direction,dark:darkPaper) }
     }
     func sampleImage() -> CGImage {
         Example.rasterize { drawPage() }
@@ -208,10 +220,10 @@ final class PracticeView: NSView {
         let route = self.route, previewAvailable = self.previewAvailable
         let source = sampleImage()
         onChange?(true)
-        onStatus?("正在识别英文…")
+        onStatus?("正在识别文字…")
         trial = Task { [weak self] in
             do {
-                let page = try await OCR.readInteractive(source,size:Example.size)
+                let page = try await OCR.readInteractive(source,size:Example.size,direction:route.direction)
                 try Task.checkCancellation()
                 guard let self else { return }
                 // Read the complete sample so a partial drag can select a whole
@@ -224,7 +236,7 @@ final class PracticeView: NSView {
                     } else { protected.append(p.rect) }
                 }
                 guard !chosen.isEmpty else { throw ReaderError.noText }
-                let input = Reading(size:page.size,segments:chosen,otherText:protected,pixels:page.pixels)
+                let input = Reading(direction:route.direction,size:page.size,segments:chosen,otherText:protected,pixels:page.pixels)
                 self.onStatus?("正在翻译…")
                 var firstMS: Int?
                 let progress = TranslationProgress()
@@ -276,7 +288,7 @@ final class PracticeView: NSView {
             translateSample(selection)
             return
         }
-        let blocks = example == .sky ? lines.map { Paragraph(lines:[$0]) } : example.entries.map(\.paragraph)
+        let blocks = example == .sky ? lines.map { Paragraph(lines:[$0]) } : example.entries(direction:route.direction).map(\.paragraph)
         let hits = blocks.indices.filter { index in blocks[index].lines.contains { $0.rect.intersects(rect) } }
         chosen = IndexSet(hits); onChange?(!hits.isEmpty)
         rect = .zero
@@ -318,7 +330,7 @@ final class PracticeView: NSView {
         NSColor(hex:darkPaper ? 0x24272A : 0xFFFFFF).setFill(); bounds.fill()
         let sky = CGRect(x:bounds.width-276,y:20,width:256,height:bounds.height-40)
         Landscape.draw(in:sky)
-        let header = NSAttributedString(string:"Field notes  /  04",attributes:[
+        let header = NSAttributedString(string:route.direction.notes.0.header+"  /  04",attributes:[
             .font:NSFont.monospacedDigitSystemFont(ofSize:12,weight:.medium),
             .foregroundColor:NSColor(hex:darkPaper ? 0xA2ADB0 : 0x626C70)])
         header.draw(at: CGPoint(x:28,y:20))

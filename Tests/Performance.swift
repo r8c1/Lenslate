@@ -15,10 +15,11 @@ import Translation
     @MainActor static func run() async throws {
         guard #available(macOS 26.4,*) else { return }
         for strategy in [TranslationSession.Strategy.lowLatency,.highFidelity] {
-            let status = await LanguageAvailability(preferredStrategy:strategy).status(from: OfflineTranslation.en,to:OfflineTranslation.zh)
+            let status = await LanguageAvailability(preferredStrategy:strategy).status(from: TextLanguage.english.locale,to:TextLanguage.chinese.locale)
             print(strategy == .lowLatency ? "standard" : "quality",status)
         }
         let practice = PracticeView(frame:CGRect(origin:.zero,size:Example.size))
+        practice.route = .apple(.enZh)
         for example in [Example.settings,Example.web,Example.sky] {
             practice.example = example
             let image = practice.sampleImage()
@@ -26,12 +27,12 @@ import Translation
             var firstTimes = [Double](), totalTimes = [Double]()
             for i in 0...5 {
                 let start = now()
-                let reading = try await OCR.read(image,size:Example.size)
+                let reading = try await OCR.read(image,size:Example.size,direction:.enZh)
                 let recognized = now()
-                let session = TranslationSession(installedSource:OfflineTranslation.en,target:OfflineTranslation.zh)
+                let session = TranslationSession(installedSource:TextLanguage.english.locale,target:TextLanguage.chinese.locale)
                 var first = 0.0
                 var page = PageLayout()
-                let result = try await Translator.run(reading,route:.apple,apple:session,onProgress:{ values in
+                let result = try await Translator.run(reading,route:.apple(.enZh),apple:session,onProgress:{ values in
                     if !values.isEmpty && first == 0 {
                         first = now()
                         _ = page.update(Typesetter(reading:reading,translations:values),mode:.bilingual)

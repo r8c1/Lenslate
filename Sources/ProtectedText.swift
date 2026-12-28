@@ -8,8 +8,8 @@ struct ProtectedText {
       `[^`\n]+`
     | "(?:[a-z]:[\\/]|[.~]{0,2}/|[a-z][\w+.-]*://)[^"\n]+"
     | '(?:[a-z]:[\\/]|[.~]{0,2}/|[a-z][\w+.-]*://)[^'\n]+'
-    | (?<![\w-])--(?:api[-_]?key|token|access-token|password|secret|auth|output|config|file|input|path|url)\s+(?:"[^"]*"|'[^']*'|[^\s<>"']+)
-    | (?<![\w-])--?[a-z][\w-]*(?:=(?:"[^"]*"|'[^']*'|[^\s<>"']+)|\s+(?:"[^"]*"|'[^']*'))?
+    | (?<![a-z0-9_-])--(?:api[-_]?key|token|access-token|password|secret|auth|output|config|file|input|path|url)\s+(?:"[^"]*"|'[^']*'|[^\s<>"']+)
+    | (?<![a-z0-9_-])--?[a-z][\w-]*(?:=(?:"[^"]*"|'[^']*'|[^\s<>"']+)|\s+(?:"[^"]*"|'[^']*'))?
     | (?:[a-z][\w+.-]*://|www\.)[^\s<>"']+
     | [\w.%+-]+@[\w.-]+\.[a-z]+
     | (?<![\w:])(?:[a-z]:[\\/]|[.~]{0,2}/|[\w.-]+/)(?:\\\x20|[^\s<>"'])+
@@ -76,14 +76,34 @@ struct ProtectedText {
             (text.contains("_") && text.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" })
     }
 
-    static func classify(_ text:String) -> Kind {
-        guard text.contains(where:{ $0.isASCII && $0.isLetter }),
+    static func classify(_ text:String, source:TextLanguage) -> Kind {
+        guard text.contains(where:\.isLetter),
               !text.hasPrefix("⌘"), !text.hasPrefix("⇧⌘") else { return .obstacle }
         if isCode(text) { return .verbatim }
         let masked = ProtectedText(text).masked
         let rest = marker.stringByReplacingMatches(in:masked,range:NSRange(masked.startIndex...,in:masked),withTemplate:"")
-        let letters = rest.filter { $0.isASCII && $0.isLetter }.count
-        if letters == 0 { return .verbatim }
-        return rest.filter { !$0.isASCII && $0.isLetter }.count < letters ? .prose : .obstacle
+        guard rest.contains(where:\.isLetter) else { return .verbatim }
+        switch source.code {
+        case "zh","ja","yue":
+            // Script extensions include punctuation shared by Chinese and Japanese.
+            if rest.range(of:#"[\p{sc=Hira}\p{sc=Kana}]"#,options:.regularExpression) != nil {
+                return source.code == "ja" ? .prose : .obstacle
+            }
+            return rest.range(of:#"\p{sc=Han}"#,options:.regularExpression) != nil ? .prose : .obstacle
+        case "ko":
+            return rest.range(of:#"[\p{sc=Hangul}\p{sc=Han}]"#,options:.regularExpression) != nil ? .prose : .obstacle
+        default:
+            // Use the script instead of ASCII letter counts so that accents,
+            // Cyrillic, Indic and right-to-left scripts survive text filtering.
+            guard !source.script.isEmpty else { return .prose }
+            if source.script == "Latn" {
+                let letters = rest.filter(\.isLetter)
+                let latin = letters.replacingOccurrences(of:#"\P{sc=Latn}"#,with:"",options:.regularExpression)
+                return latin.count * 2 > letters.count ? .prose : .obstacle
+            }
+            // The Urdu locale may specify Nastaliq (Aran), a style of Arabic script.
+            let script = source.script == "Aran" ? "Arab" : source.script
+            return rest.range(of:"\\p{sc=\(script)}",options:.regularExpression) != nil ? .prose : .obstacle
+        }
     }
 }
