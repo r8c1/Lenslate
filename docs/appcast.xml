@@ -5,21 +5,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>译镜</title>
         <sparkle:bundleIdentifier>local.zero.InPlaceTranslate</sparkle:bundleIdentifier>
         <item>
-            <title>0.6.0</title>
-            <pubDate>Mon, 28 Dec 2026 21:38:51 +0800</pubDate>
-            <sparkle:version>13</sparkle:version>
-            <sparkle:shortVersionString>0.6.0</sparkle:shortVersionString>
+            <title>0.6.1</title>
+            <pubDate>Wed, 30 Dec 2026 09:30:26 +0800</pubDate>
+            <sparkle:version>14</sparkle:version>
+            <sparkle:shortVersionString>0.6.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[- 新增「输入翻译」首页。打开译镜即可输入或粘贴中文，按 ⌘ 回车翻译，在右侧核对并复制英文。输入翻译无需录屏或辅助功能权限。
-- 在其他应用中按 ⌥⇧I，可直接唤起译镜并聚焦输入框。点击首页底部的快捷键，或从菜单栏分别设置输入、框选和划词快捷键。
-- 支持搜索语言、交换翻译方向。输入、划词和框选共用同一方向，重启后保留选择。新用户默认中译英，升级后若仍为英译中，可点击「切换到中译英」。
-- 首页将快捷入口收在一行，权限设置按需展开。应用和菜单栏换用双层方框与字母 A 的新图标。
+            <description sparkle:format="markdown"><![CDATA[- 输入或粘贴文字后，停顿约 0.6 秒即可自动翻译。按回车换行，按 ⌘ 回车立即翻译。使用外部引擎时，原文会自动发送到窗口上方显示的服务。
+- 译镜分别保存自定义模型、DeepL 和 Ollama 的设置，重启后恢复上次启用的引擎。云端配置和密钥保存在本机钥匙串。旧版仅在内存中保存的配置需要重新填写一次。
+- 更改自定义接口地址会保留模型名和密钥，沿用已保存的密钥前会提示确认。可以在引擎设置中删除已保存的配置。
+- 应用和 README 统一使用蓝底双卡片 A 图标，修复部分 Mac 升级后仍显示旧图标的问题。
 ]]></description>
-            <enclosure url="https://github.com/r8c1/Lenslate/releases/download/v0.6.0/Lenslate-0.6.0-arm64.dmg" length="2895020" type="application/octet-stream" sparkle:edSignature="JOk38ejw+i4cxfDmIhaeWwUAhuOH8MlP0/+Nn1okN11hRyCoe5Zi1xqG3NGr97R/UU+FWWhl9ewquba4xhwNAA=="></enclosure>
+            <enclosure url="https://github.com/r8c1/Lenslate/releases/download/v0.6.1/Lenslate-0.6.1-arm64.dmg" length="2918629" type="application/octet-stream" sparkle:edSignature="XVDaaS0cY+a87UKIxJz8fw1aNq6SxgNiZfK4jM48YQTkinwkVknZbuuMhurSLj8kXsajreU1aI1W8bIqMWCjCg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: bolwPgwAG2SXny1E53ubnP9BoBvQbA4PL7/BB3UzmDX35eI7qvdk7Tw4FWo98lFGNkA+pZKN32GdF2EMaopPDA==
-length: 1979
+edSignature: Inz+hbQmJhk7FK6LimHPIu/tP4oIE5IA7VRdjl1/9DUFTurs1EM4riSz3UxfzYmKqK+ZQY90R7gVr2KqPTVeDw==
+length: 1970
 -->
