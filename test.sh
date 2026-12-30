@@ -27,5 +27,5 @@ if [[ "${1:-}" == "--performance" ]]; then
     exec .build/Performance
 fi
 swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx15.0" \
-   -module-cache-path "$PWD/.build/cache" "${framework[@]}" -D CHECKS Sources/*.swift Tests/Checks.swift Tests/InputChecks.swift Tests/LanguageChecks.swift Tests/Reliability.swift Tests/SelectionChecks.swift -o .build/Checks
+   -module-cache-path "$PWD/.build/cache" "${framework[@]}" -D CHECKS Sources/*.swift Tests/Checks.swift Tests/EnginePreferenceChecks.swift Tests/InputChecks.swift Tests/LanguageChecks.swift Tests/Reliability.swift Tests/SelectionChecks.swift -o .build/Checks
 .build/Checks

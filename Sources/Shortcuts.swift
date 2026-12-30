@@ -87,7 +87,7 @@ struct ShortcutSettings: View {
             }.padding(16).paperPanel()
             switch app.shortcutAction {
             case .input:
-                Text("在任意应用中按下快捷键，打开输入翻译并聚焦原文框。按 ⌘ 回车翻译。")
+                Text("按快捷键打开输入框。停顿后自动翻译，也可按 ⌘ 回车立即翻译。")
                     .foregroundStyle(Palette.secondary)
             case .capture:
                 HStack(spacing:8) {

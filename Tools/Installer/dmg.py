@@ -1,5 +1,6 @@
 # Settings for dmgbuild. Finder opens the read-only volume in icon view.
 import os
+import plistlib
 
 app = defines["app"]
 name = os.path.basename(app)
@@ -9,7 +10,8 @@ size = "32M"
 filesystem = "HFS+"
 files = [app]
 symlinks = {"Applications": "/Applications"}
-icon = os.path.join(app, "Contents", "Resources", "AppIcon.icns")
+with open(os.path.join(app, "Contents", "Info.plist"), "rb") as info:
+    icon = os.path.join(app, "Contents", "Resources", plistlib.load(info)["CFBundleIconFile"] + ".icns")
 background = defines["backdrop"]
 window_rect = ((160, 140), (660, 388))
 icon_locations = {name: (160, 199), "Applications": (500, 199)}

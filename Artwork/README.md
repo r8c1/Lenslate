@@ -4,18 +4,18 @@
 
 | 应用图标 | 菜单栏的浅色与深色外观 |
 | --- | --- |
-| <img src="../docs/assets/lenslate.png" alt="译镜应用图标" width="128"> | ![译镜菜单栏图标](../docs/menu-template.png) |
+| <img src="../docs/assets/lenslate-a.png" alt="译镜应用图标" width="128"> | ![译镜菜单栏图标](../docs/menu-template.png) |
 
 ## 应用图标
 
-[矢量设计稿](AppIcon.svg) 的字母 A 由路径绘制，无需安装字体。[透明 PNG 母版](Lenslate.png) 由 WebKit 按原尺寸导出，包含留白和卡片阴影。[应用资源](../Resources/AppIcon.icns) 包含 16、32、128、256 和 512 点各自的普通和 Retina 版本。
+[矢量设计稿](AppIcon.svg) 的字母 A 由路径绘制，无需安装字体。[透明 PNG 母版](Lenslate.png) 由 WebKit 按原尺寸导出，包含留白和卡片阴影。[应用资源](../Resources/LenslateA.icns) 包含 16、32、128、256 和 512 点各自的普通和 Retina 版本。
 
 更换设计时，用支持 SVG 蒙版和高斯模糊的渲染器将设计稿导出为 1024 × 1024 的透明母版，保存为 `Artwork/Lenslate.png`，再从项目根目录运行以下命令。
 
 ```sh
 swift Tools/Icon.swift
-iconutil -c icns .build/AppIcon.iconset -o Resources/AppIcon.icns
-cp .build/AppIcon.iconset/icon_256x256.png docs/assets/lenslate.png
+iconutil -c icns .build/AppIcon.iconset -o Resources/LenslateA.icns
+cp .build/AppIcon.iconset/icon_256x256.png docs/assets/lenslate-a.png
 ```
 
 ## 菜单栏图标

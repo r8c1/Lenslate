@@ -15,9 +15,12 @@ enum Engine: String, CaseIterable {
 
 enum EngineError: LocalizedError {
     case missingKey, invalidEndpoint, missingModel, cloudModel, response, connection, timeout, status(Int)
+    case keychain, invalidProfile
 
     var errorDescription: String? {
         switch self {
+        case .keychain: return "无法访问钥匙串，请解锁登录钥匙串并允许译镜访问后重试。"
+        case .invalidProfile: return "无法读取已保存的引擎配置，请重新设置。"
         case .missingKey: return "请填写有效的 API 密钥。"
         case .invalidEndpoint: return "请填写完整的 HTTPS 接口地址，去掉账号、查询参数和片段。"
         case .missingModel: return "请填写模型名称。"
@@ -34,8 +37,7 @@ enum EngineError: LocalizedError {
     }
 }
 
-// The route exists only in memory. Switching a destination never transfers
-// an existing credential to the new URL.
+// Each request uses an immutable, validated snapshot of the active settings.
 struct TranslationRoute {
     let id = UUID()
     let direction: TranslationDirection

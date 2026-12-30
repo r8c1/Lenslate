@@ -12,6 +12,8 @@ final class AppModel: ObservableObject {
     @Published var accessibilityReady = false
     var explainSelection: (() -> Void)?
     private let defaults: UserDefaults
+    let engines: EnginePreferences
+    @Published private(set) var engineWarning = ""
     @Published private(set) var languages: [TextLanguage] = []
     private var appleLanguages: [TextLanguage] = []
     @Published private(set) var loadingLanguages = false
@@ -38,18 +40,38 @@ final class AppModel: ObservableObject {
             changed?()
         }
     }
-    init(defaults:UserDefaults = .standard) {
+    init(defaults:UserDefaults = .standard, keychain:EngineKeychain = LoginKeychain()) {
         self.defaults = defaults
+        let engines = EnginePreferences(defaults:defaults,keychain:keychain)
+        self.engines = engines
         shortcut = Shortcut.load(.capture,from:defaults).display
         selectionShortcut = Shortcut.load(.selection,from:defaults).display
         inputShortcut = Shortcut.load(.input,from:defaults).display
         let direction = TranslationDirection.load(from:defaults)
-        route = .apple(direction)
+        do {
+            route = try engines.restore(direction:direction)
+        } catch {
+            route = .apple(direction)
+            engineWarning = "暂用 Apple 离线。"+Translator.message(error)
+        }
+        if route.engine != .apple { updateChoices() }
         defaults.set(direction.rawValue,forKey:TranslationDirection.preference)
+        input.onAutomaticTranslation = { [weak self] in self?.translateInput() }
+    }
+    func enable(_ next:TranslationRoute) throws {
+        try engines.save(next)
+        route = next
+        engineWarning = ""
+    }
+    func forget(_ engine:Engine) throws {
+        try engines.forget(engine)
+        if route.engine == engine { route = .apple(direction) }
+        engineWarning = ""
     }
     func select(_ next:TranslationDirection) {
         guard !downloading, !editingEngine, !editingShortcut, direction != next else { return }
         route = route.changingDirection(to:next)
+        if homeTab == .input { input.schedule() }
     }
     private func updateChoices() {
         languages = TextLanguage.choices(for:route.engine,apple:appleLanguages)
@@ -177,6 +199,9 @@ final class AppModel: ObservableObject {
         statusID = id
         let status = await languageStatus(selected)
         guard !Task.isCancelled, statusID == id, selected == direction else { return }
+        if homeTab == .input && route.engine == .apple && !languagesReady && status == .installed {
+            input.schedule()
+        }
         if availability[selected] != status { availability[selected] = status }
         if [Self.languageHint, Self.unsupportedHint, Self.downloadHint].contains(notice),
            languagesReady || unsupported { notice = "" }
@@ -227,6 +252,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let selection = SelectionController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let icon = Brand.appIcon() { NSApp.applicationIconImage = icon }
         installMainMenu()
         bar.button?.image = Brand.menuIcon
         bar.button?.toolTip = "译镜 · 输入、划词与框选翻译"
@@ -437,7 +463,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func useApple() {
         capture.stop()
         model.editingEngine = false
-        model.route = .apple(model.direction)
+        try? model.enable(.apple(model.direction))
         model.refresh()
     }
     @objc func toggleStrategy() {

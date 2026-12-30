@@ -38,7 +38,7 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.6.0"
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.6.1"
         return HStack(spacing:16) {
             HStack(spacing:8) {
                 Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:32,height:32)
@@ -65,6 +65,10 @@ struct HomeView: View {
                 }
             }.fixedSize().accessibilityElement(children:.contain).accessibilityLabel("首页")
             Spacer(minLength:0)
+            if !app.engineWarning.isEmpty {
+                Button("引擎配置未载入") { app.editingEngine = true }
+                    .buttonStyle(LensButton(.quiet)).disabled(app.downloading).help(app.engineWarning)
+            }
             engineStatus
             Button { app.editingEngine = true } label: {
                 HStack(spacing:8) {
@@ -81,7 +85,7 @@ struct HomeView: View {
     @ViewBuilder private var engineStatus: some View {
         if app.route.engine != .apple {
             let host = app.route.url?.host ?? app.route.displayName
-            let action = app.homeTab == .input ? "点击翻译后，原文将发送至 " : "练习和框选会将文字发送至 "
+            let action = app.homeTab == .input ? "停顿后自动发送至 " : "练习和框选会将文字发送至 "
             Text(verbatim:action + host)
                 .font(.system(size:12)).foregroundStyle(Palette.secondary)
                 .lineLimit(1).truncationMode(.middle)

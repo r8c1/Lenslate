@@ -2,6 +2,14 @@ import AppKit
 
 @MainActor
 enum Brand {
+    // Read the signed bundle directly. Launch Services may still have an
+    // older build with the same bundle identifier registered.
+    static func appIcon(in bundle:Bundle = .main) -> NSImage? {
+        guard let name = bundle.object(forInfoDictionaryKey:"CFBundleIconFile") as? String,
+              let url = bundle.url(forResource:name,withExtension:"icns") else { return nil }
+        return NSImage(contentsOf:url)
+    }
+
     static let menuIcon: NSImage = {
         // The SVG shares the app icon's coordinates. Display the cropped
         // mark at 18 points and let the menu bar show through the A.

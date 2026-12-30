@@ -10,22 +10,47 @@ final class InputTranslation: ObservableObject {
     }
 
     @Published var source = "" {
-        didSet { if source != oldValue { resetResult() } }
+        didSet {
+            guard source != oldValue else { return }
+            resetResult()
+            schedule()
+        }
     }
     @Published private(set) var request: Request?
     @Published private(set) var result = ""
     @Published private(set) var failure = ""
     @Published private(set) var copySucceeded: Bool?
     private var feedback: Task<Void,Never>?
+    private var pending: Task<Void,Never>?
+    var onAutomaticTranslation: (() -> Void)?
+    var composing: () -> Bool = {
+        (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true
+    }
 
     var isBlank: Bool { source.allSatisfy(\.isWhitespace) }
 
+    func schedule() {
+        guard !isBlank, request == nil, result.isEmpty, failure.isEmpty, pending == nil else { return }
+        pending = Task { [weak self] in
+            // Wait for the input method to commit even when the user pauses
+            // over the candidate list. Each edit cancels the previous timer.
+            repeat {
+                try? await Task.sleep(for:.milliseconds(600))
+                guard !Task.isCancelled else { return }
+            } while self?.composing() == true
+            self?.pending = nil
+            self?.onAutomaticTranslation?()
+        }
+    }
+
     func cancel() {
+        pending?.cancel()
+        pending = nil
         request = nil
     }
 
     func resetResult() {
-        guard request != nil || !result.isEmpty || !failure.isEmpty else { return }
+        guard pending != nil || request != nil || !result.isEmpty || !failure.isEmpty else { return }
         cancel()
         result = ""
         failure = ""
@@ -163,7 +188,7 @@ struct InputTranslationView: View {
             .padding(.horizontal,-5)
             .overlay(alignment:.topLeading) {
                 if input.source.isEmpty {
-                    Text("输入或粘贴文字")
+                    Text("输入或粘贴文字，停顿后自动翻译")
                         .foregroundStyle(Palette.muted).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }

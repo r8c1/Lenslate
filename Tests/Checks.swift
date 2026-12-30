@@ -292,7 +292,17 @@ extension Checks {
         assert(menu.item(withTitle: "每天自动检查更新")?.target === updater)
         #endif
         let name = info["CFBundleIconFile"] as! String
-        let icon = NSImage(contentsOf:root.appendingPathComponent("Resources/\(name).icns"))!
+        let iconURL = root.appendingPathComponent("Resources/\(name).icns")
+        let icon = NSImage(contentsOf:iconURL)!
+        let archive = try Data(contentsOf:iconURL)
+        // iconutil embeds the master and web-size PNGs without re-encoding.
+        let web = "docs/assets/lenslate-a.png"
+        for file in ["Artwork/Lenslate.png",web] {
+            let png = try Data(contentsOf:root.appendingPathComponent(file))
+            assert(archive.range(of:png) != nil, "App and artwork differ: "+file)
+        }
+        let readme = try String(contentsOf:root.appendingPathComponent("README.md"),encoding:.utf8)
+        assert(readme.contains("src=\"\(web)\""))
         for points in [16,32,128,256,512] {
             for scale in [1,2] {
                 assert(icon.representations.contains {
@@ -369,6 +379,7 @@ extension Checks {
     }
 
     @MainActor static func engineChecks() async throws {
+        try enginePreferenceChecks()
         let app = AppModel()
         app.hasPermission = true
         assert(!app.ready && app.route.engine == .apple)

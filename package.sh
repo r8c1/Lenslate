@@ -97,7 +97,7 @@ HTML
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">
 <style>body{font:14px -apple-system,sans-serif;line-height:1.6}h2{font-size:21px}</style></head>
 <body><h2>译镜已安装</h2>
-<p>从「应用程序」打开译镜，选好翻译方向。输入文字后按 <b>Command + 回车</b> 翻译。</p>
+<p>从「应用程序」打开译镜，选好翻译方向。输入停顿后自动翻译，也可按 <b>Command + 回车</b> 立即翻译。</p>
 <p>译镜运行时，按 <b>Option + Shift + I</b> 唤起输入框。选中文字后按 <b>Option + D</b> 划词翻译。</p>
 <p>按 <b>Option + Shift + T</b> 框选屏幕。按 Tab 切换双语，按住空格查看原文，按 Esc 退出。</p>
 <p>点击首页底部的快捷键即可改键。关闭主窗口后，译镜仍在菜单栏运行。</p></body></html>

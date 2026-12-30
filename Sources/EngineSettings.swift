@@ -2,11 +2,12 @@ import SwiftUI
 
 struct EngineSettings: View {
     @ObservedObject var app: AppModel
-    @LocalState private var engine: Engine
-    @LocalState private var endpoint: String
-    @LocalState private var name: String
-    @LocalState private var token: String
-    @LocalState private var preview: Bool
+    @LocalState private var drafts: EngineDrafts
+    private var engine: Engine { drafts.engine }
+    @LocalState private var confirmForget = false
+    @LocalState private var confirmReuse = false
+    @LocalState private var pending: (route:TranslationRoute, previous:String, action:Action)?
+    private enum Action { case enable, test }
     @LocalState private var fluent = UserDefaults.standard.bool(forKey:"fluent")
     @LocalState private var work: Task<Void,Never>?
     @LocalState private var result = ""
@@ -15,12 +16,7 @@ struct EngineSettings: View {
 
     init(app:AppModel) {
         self.app = app
-        let current = app.route
-        _engine = State(initialValue:current.engine)
-        _endpoint = State(initialValue:current.engine == .chat ? current.url?.absoluteString ?? "" : "")
-        _name = State(initialValue:current.model)
-        _token = State(initialValue:current.key)
-        _preview = State(initialValue:current.engine == .apple || current.preview)
+        _drafts = State(initialValue:EngineDrafts(current:app.route))
     }
 
     private var title:String {
@@ -49,9 +45,9 @@ struct EngineSettings: View {
             return "英译中时，常用菜单和按钮优先使用本地术语。关闭窗口后仍可用翻译快捷键。"
         }
         if engine == .ollama {
-            return "仅向 127.0.0.1:11434 发送待译文字。语种支持取决于模型，试译只发送上方例句。"
+            return "启用后会记住模型，停顿后自动向 127.0.0.1:11434 发送待译文字。试译只发送上方例句。"
         }
-        return "启用后，将向所选服务发送待译文字，不上传截图。试译只发送上方例句，服务可能计费。密钥仅本次运行有效，重启后恢复 Apple 离线。"
+        return "启用后，配置和密钥保存在本机钥匙串，重启后继续使用。输入停顿时会自动发送原文，服务可能计费。试译只发送上方例句，截图始终留在本机。"
     }
 
     var body: some View {
@@ -61,40 +57,55 @@ struct EngineSettings: View {
                 Spacer()
                 Text(app.direction.title).foregroundStyle(Palette.secondary)
             }
-            Picker("翻译引擎",selection:$engine) {
+            Picker("翻译引擎",selection:Binding(get:{ engine },set:select)) {
                 ForEach(Engine.allCases,id:\.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().controlSize(.large).frame(maxWidth:.infinity)
             .disabled(work != nil)
-            .onChange(of:engine) { _,new in
-                let current = app.route
-                token = new == current.engine ? current.key : ""
-                endpoint = new == .chat && new == current.engine ? current.url?.absoluteString ?? "" : ""
-                name = new == current.engine ? current.model : ""
-                result = ""
+            if !app.engineWarning.isEmpty {
+                Text(app.engineWarning).font(.system(size:12)).foregroundStyle(Palette.warning)
             }
-            configuration
+            configuration.id(engine)
             sampleResult
             Divider()
             Text(note).font(.system(size:12)).foregroundStyle(Palette.secondary)
                 .lineSpacing(4).fixedSize(horizontal:false,vertical:true)
             HStack(spacing:8) {
                 if work == nil {
-                    Button(compareApple ? "对比试译" : "测试翻译") { test() }
+                    Button(compareApple ? "对比试译" : "测试翻译") { submit(.test) }
                         .disabled(engine == .apple && !canTestApple)
+                    if drafts.hasSavedProfile {
+                        Button("删除配置…") { confirmForget = true }
+                    }
                 } else {
                     ProgressView().controlSize(.small)
                     Button("停止测试") { cancel() }
                 }
                 Spacer()
                 Button("取消") { cancel(); app.editingEngine = false }.keyboardShortcut(.cancelAction)
-                Button(engine.cloud ? "启用云端翻译" : "启用此引擎") { apply() }
+                Button(engine.cloud ? "启用云端翻译" : "启用此引擎") { submit(.enable) }
                     .buttonStyle(LensButton(.primary)).keyboardShortcut(.defaultAction).disabled(work != nil)
             }.buttonStyle(LensButton())
         }
-        .onChange(of:endpoint) { result = "" }
-        .onChange(of:token) { result = "" }
-        .onChange(of:name) { result = "" }
+        .onChange(of:drafts[engine]) { result = "" }
+        .alert("要将原密钥用于新地址吗？",isPresented:$confirmReuse,presenting:pending) { change in
+            Button("取消",role:.cancel) {}
+            Button(change.action == .test ? "确认并试译" : "确认并启用") { perform(change.action,route:change.route) }
+        } message: { change in
+            Text(verbatim:"原地址：\(change.previous)\n新地址：\(change.route.url?.absoluteString ?? "")\n请确认你信任新地址，或取消后更换密钥。")
+        }
+        .alert("删除\(engine.rawValue)的配置？",isPresented:$confirmForget) {
+            Button("取消",role:.cancel) {}
+            Button("删除",role:.destructive) {
+                do {
+                    try app.forget(engine)
+                    drafts.clearCurrent()
+                    result = ""
+                } catch { showError(error) }
+            }
+        } message: {
+            Text("将移除该引擎保存在本机的配置和密钥。若正在使用该引擎，将切回 Apple 离线。")
+        }
         .onDisappear { cancel() }
         .padding(24).frame(width:552)
         .foregroundStyle(Palette.ink).tint(Palette.accent).background(Palette.background)
@@ -126,25 +137,24 @@ struct EngineSettings: View {
                     if engine == .chat {
                         GridRow {
                             Text("接口地址")
-                            TextField("https://example.com/v1/chat/completions",text:Binding(
-                                get:{ endpoint },set:{ if endpoint != $0 { token = "" }; endpoint = $0 }))
+                            TextField("https://example.com/v1/chat/completions",text:$drafts[engine].endpoint)
                         }
                     }
                     if engine == .ollama || engine == .chat {
                         GridRow {
                             Text("模型名称")
-                            TextField(engine == .ollama ? "例如 qwen2.5:7b" : "服务商提供的模型 ID",text:$name)
+                            TextField(engine == .ollama ? "例如 qwen2.5:7b" : "服务商提供的模型 ID",text:$drafts[engine].model)
                         }
                     }
                     if engine.cloud {
                         GridRow {
                             Text("API 密钥")
-                            SecureField("仅用于本次运行",text:$token)
+                            SecureField("启用后保存到钥匙串",text:$drafts[engine].key)
                         }
                     }
                 }.textFieldStyle(.roundedBorder).controlSize(.large)
                 if #available(macOS 26,*), app.languagesReady {
-                    Toggle("等待时先显示 Apple 初译",isOn:$preview).toggleStyle(.checkbox)
+                    Toggle("等待时先显示 Apple 初译",isOn:$drafts[engine].preview).toggleStyle(.checkbox)
                 }
             }
         }
@@ -176,16 +186,37 @@ struct EngineSettings: View {
         return false
     }
 
-    private func route() throws -> TranslationRoute {
-        try TranslationRoute.configured(engine,direction:app.direction,endpoint:endpoint,model:name,key:token,preview:preview)
+    private func showError(_ error:Error) {
+        failed = true
+        result = Translator.message(error)
     }
 
-    private func apply() {
+    private func select(_ next:Engine) {
         do {
+            try drafts.select(next,from:app.engines)
+            result = ""
+        } catch { showError(error) }
+    }
+
+    private func submit(_ action:Action) {
+        do {
+            let route = try drafts[engine].route(for:engine,direction:app.direction)
+            if let previous = drafts.previousEndpoint(for:route) {
+                pending = (route,previous,action)
+                confirmReuse = true
+                return
+            }
+            perform(action,route:route)
+        } catch { showError(error) }
+    }
+
+    private func perform(_ action:Action, route:TranslationRoute) {
+        if action == .test { test(route); return }
+        do {
+            try app.enable(route)
             if engine == .apple { UserDefaults.standard.set(fluent,forKey:"fluent") }
-            app.route = try route()
             app.editingEngine = false
-        } catch { failed = true; result = Translator.message(error) }
+        } catch { showError(error) }
     }
 
     private func cancel() {
@@ -193,12 +224,11 @@ struct EngineSettings: View {
         work = nil
     }
 
-    private func test() {
+    private func test(_ route:TranslationRoute) {
         result = ""
         work = Task { @MainActor in
             defer { if !Task.isCancelled { work = nil } }
             do {
-                let route = try route()
                 let line = TextLine(text:sample,rect:CGRect(x:0,y:0,width:400,height:20))
                 let page = Reading(direction:route.direction,size:line.rect.size,segments:[Paragraph(lines:[line])],otherText:[],pixels:nil)
                 let compare = compareApple

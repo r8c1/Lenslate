@@ -46,6 +46,7 @@ extension Checks {
 
     @MainActor static func inputChecks() async throws {
         try inputShortcutChecks()
+        try await automaticInputChecks()
         let domain = "test.lenslate.input."+UUID().uuidString
         let defaults = UserDefaults(suiteName:domain)!
         defer { defaults.removePersistentDomain(forName:domain) }
@@ -152,12 +153,8 @@ extension Checks {
             editor.insertText(source,replacementRange:NSRange(location:0,length:0))
             try await Task.sleep(for:.milliseconds(100))
             assert(input.source == source && input.request == nil && input.result.isEmpty)
-            let submit = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:0,
-                windowNumber:window.windowNumber,context:nil,characters:"\r",charactersIgnoringModifiers:"\r",
-                isARepeat:false,keyCode:36)!
-            let handled = window.performKeyEquivalent(with:submit)
-            assert(handled)
-            home.layoutSubtreeIfNeeded()
+            // No keyboard shortcut or button press. Exercise the live editor
+            // and Apple session together after the debounce interval.
             for _ in 0..<500 {
                 if !input.result.isEmpty || !input.failure.isEmpty { break }
                 try await Task.sleep(for:.milliseconds(20))
@@ -171,6 +168,11 @@ extension Checks {
             print("Apple input:",english)
             window.appearance = NSAppearance(named:.darkAqua)
             _ = try image(home,named:"input-dark")
+            let submit = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:0,
+                windowNumber:window.windowNumber,context:nil,characters:"\r",charactersIgnoringModifiers:"\r",
+                isARepeat:false,keyCode:36)!
+            let handled = window.performKeyEquivalent(with:submit)
+            assert(handled && input.request != nil)
             input.source = ""
             assert(input.result.isEmpty && input.failure.isEmpty && input.copySucceeded == nil)
         }
@@ -191,5 +193,54 @@ extension Checks {
         home.layoutSubtreeIfNeeded()
         assert(home.fittingSize == home.bounds.size)
         print("Input checks passed: readiness, direct translation, line breaks, copy, failure and stale requests")
+    }
+
+    @MainActor private static func automaticInputChecks() async throws {
+        let domain = "test.lenslate.automatic."+UUID().uuidString
+        let defaults = UserDefaults(suiteName:domain)!
+        defer { defaults.removePersistentDomain(forName:domain) }
+        let model = AppModel(defaults:defaults)
+        model.languageStatus = { _ in .supported }
+        model.route = try .configured(.deepL,direction:.zhEn,key:"test")
+        let input = model.input
+        input.composing = { true }
+        input.source = "你"
+        try await Task.sleep(for:.milliseconds(750))
+        assert(input.request == nil && input.failure.isEmpty)
+        input.composing = { false }
+        input.source = "你好"
+        try await Task.sleep(for:.milliseconds(350))
+        input.source = "你好世界"
+        try await Task.sleep(for:.milliseconds(350))
+        assert(input.request == nil, "Submitted during typing")
+        for _ in 0..<100 where input.request == nil { try await Task.sleep(for:.milliseconds(10)) }
+        let job = input.request!
+        assert(job.reading.selectionText == "你好世界")
+        await input.run(job) { _ in (Data(#"{"translations":[{"text":"Hello world"}]}"#.utf8),200) }
+        assert(input.result == "Hello world")
+
+        input.source = "立即翻译"
+        model.translateInput()
+        await input.run(input.request!) { _ in (Data(#"{"translations":[{"text":"Now"}]}"#.utf8),200) }
+        try await Task.sleep(for:.milliseconds(750))
+        assert(input.request == nil && input.result == "Now", "Manual submit left a second request queued")
+        input.source = "取消"
+        input.cancel()
+        try await Task.sleep(for:.milliseconds(750))
+        assert(input.request == nil)
+        input.source = "保密文字"
+        model.route = try .configured(.chat,direction:.zhEn,endpoint:"https://example.org/chat",model:"mock",key:"fake")
+        try await Task.sleep(for:.milliseconds(750))
+        assert(input.request == nil, "Changing services must not forward existing text")
+        input.source = "不要发送"
+        model.homeTab = .practice
+        model.openInput()
+        try await Task.sleep(for:.milliseconds(750))
+        assert(input.request == nil)
+        input.source = "清除"
+        input.source = "   \n"
+        try await Task.sleep(for:.milliseconds(750))
+        assert(input.request == nil && input.failure.isEmpty)
+        print("Automatic input passed: composition, debounce, immediate submit, cancellation and engine isolation")
     }
 }
